@@ -58,11 +58,11 @@ Stale entries for node IDs that no longer exist in the current graph are inert �
 
 ## Layout
 
-The layout has three branches depending on what metadata the graph carries:
+Layout lives in [`src/layout/index.js`](../src/layout/index.js). The viewer loads it as `layout.js`, and the tests and `scripts/layout-report.js` call the same code in Node. The layout has three branches depending on what metadata the graph carries:
 
 ### With subgraph owners — column-packed
 
-When the tool detects subgraph owners (e.g. Android bottom-nav tabs, or web jump-off subgraphs propagated from a native handoff), the layout is **column-packed**: each detected tab/section gets its own column, ranks flow top-to-bottom within each column, and columns sit left-to-right in `startOrder`. This keeps each tab's content visually grouped.
+When the tool detects subgraph owners (e.g. Android bottom-nav tabs, iOS `TabView` tabs, hub-shaped graphs, or web jump-off subgraphs propagated from a native handoff), the layout is **column-packed**: each detected tab/section gets its own column, ranks flow top-to-bottom within each column, and columns sit left-to-right in `startOrder`. This keeps each tab's content visually grouped. The rows and columns are exactly the ones the map builders assigned.
 
 ### With ranks but no owners — Dagre tree shape on rank rows
 
@@ -72,7 +72,7 @@ A future improvement (Part B in [roadmap.md](plans/roadmap.md#workstream-2--tree
 
 ### Without ranks — pure Dagre
 
-For very simple prototypes where no rank metadata is present, Dagre handles the layout end-to-end based on graph structure.
+For very simple prototypes where no rank metadata is present, Dagre handles the layout end-to-end based on graph structure. When such a map has several start pages (for example, `--from` with more than one page), each start's pages are laid out separately and placed side by side.
 
 ## Web jump-off rendering
 
@@ -93,6 +93,7 @@ quiver-output/
 ├── index.html            ← gallery (links to every map)
 ├── styles.css            ← shared viewer stylesheet
 ├── viewer.js             ← shared viewer logic
+├── layout.js             ← map layout (copied from src/layout/index.js)
 ├── theme-bootstrap.js    ← no-flash dark/light bootstrap (used by both gallery and viewer)
 ├── vendor/dagre.min.js   ← layout library, bundled (no CDN)
 └── maps/

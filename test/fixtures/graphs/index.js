@@ -45,7 +45,10 @@ function tabApp() {
       "Home>Prescriptions", "Prescriptions>Order", "Order>OrderReview", "OrderReview>OrderSent",
       "Messages>Inbox", "Inbox>MessageDetail", "MessageDetail>Reply",
       "Profile>Settings", "Settings>Notifications", "Profile>LinkedProfiles",
-      "Confirmed>Messages"].map((s) => edge(s)),
+      "Confirmed>Messages",
+      // A second route into Prescriptions: same row as Appointments for the
+      // builder, one row lower for dagre's longest-path ranking.
+      "Appointments>Prescriptions"].map((s) => edge(s)),
     ...tabEdges(tabs),
   ];
   const graph = { nodes: nodesFor(edges), edges };

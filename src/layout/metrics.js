@@ -11,99 +11,30 @@
  * Nodes without a position (hidden, filtered, or dropped by the layout) are
  * counted in `missingNodes` and otherwise ignored.
  *
- * "Forward" edges are decided from the graph alone, so the metrics don't
- * depend on the layout they're judging: edges of type tab/nav, edges marked
- * isGlobalNav and self-loops are excluded, as are links into a start node
- * (a column root) unless they come from an earlier start node — so a link
- * from deep in one column to another tab's root doesn't count, but a hub
- * linking to the branches below it does. Then a depth-first search from the
- * start nodes (startOrder first, then zero-in-degree nodes, then the rest, each
- * group in id order) drops edges that close a cycle. Each node's tree parent
- * in that search is its "primary parent".
+ * Edges are classified by classifyEdges() in src/layout/index.js, from the
+ * graph alone, so the metrics don't depend on the layout they're judging. A
+ * "forward link" here is an edge of class forward, or a cross-column edge
+ * that doesn't land on a column's start node (links into another column's
+ * root are expected to point sideways or up). Each node's primary parent
+ * comes from the same classification.
  */
 
-const NON_FORWARD_TYPES = new Set(["tab", "nav"]);
+const { classifyEdges } = require("./index");
 
 function classifyForwardEdges(graph) {
-  const ids = new Set(graph.nodes.map((n) => n.id));
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const startRank = (id) => {
-    const n = byId.get(id);
-    return n && n.isStartNode ? n.startOrder ?? Infinity : null;
-  };
-  const intoStartAllowed = (e) => {
-    const target = startRank(e.target);
-    if (target === null) return true;
-    const source = startRank(e.source);
-    return source !== null && source < target;
-  };
-  const candidate = graph.edges.filter(
-    (e) =>
-      ids.has(e.source) &&
-      ids.has(e.target) &&
-      e.source !== e.target &&
-      !NON_FORWARD_TYPES.has(e.type) &&
-      !e.isGlobalNav &&
-      intoStartAllowed(e),
-  );
-
-  // Deduplicate parallel edges; keep adjacency in a stable order.
-  const adj = new Map([...ids].map((id) => [id, []]));
-  const seenPairs = new Set();
-  const unique = [];
-  for (const e of candidate) {
+  const { classes, primaryParent } = classifyEdges(graph);
+  const isStart = new Set(graph.nodes.filter((n) => n.isStartNode).map((n) => n.id));
+  const seen = new Set();
+  const forward = [];
+  graph.edges.forEach((e, i) => {
+    const counts = classes[i] === "forward" || (classes[i] === "cross-column" && !isStart.has(e.target));
+    if (!counts) return;
     const key = `${e.source}\u0000${e.target}`;
-    if (seenPairs.has(key)) continue;
-    seenPairs.add(key);
-    unique.push(e);
-    adj.get(e.source).push(e.target);
-  }
-  for (const list of adj.values()) list.sort();
-
-  const inDegree = new Map([...ids].map((id) => [id, 0]));
-  for (const e of unique) inDegree.set(e.target, inDegree.get(e.target) + 1);
-
-  const starts = graph.nodes
-    .filter((n) => n.isStartNode)
-    .sort((a, b) => (a.startOrder ?? Infinity) - (b.startOrder ?? Infinity) || a.id.localeCompare(b.id))
-    .map((n) => n.id);
-  const roots = [...ids].filter((id) => inDegree.get(id) === 0).sort();
-  const rest = [...ids].sort();
-  const order = [...new Set([...starts, ...roots, ...rest])];
-
-  const WHITE = 0, GRAY = 1, BLACK = 2;
-  const color = new Map([...ids].map((id) => [id, WHITE]));
-  const back = new Set();
-  const parent = new Map();
-
-  // Iterative DFS so deep graphs can't overflow the stack.
-  for (const root of order) {
-    if (color.get(root) !== WHITE) continue;
-    const stack = [[root, 0]];
-    color.set(root, GRAY);
-    while (stack.length) {
-      const top = stack[stack.length - 1];
-      const [u, i] = top;
-      const children = adj.get(u);
-      if (i >= children.length) {
-        color.set(u, BLACK);
-        stack.pop();
-        continue;
-      }
-      top[1] = i + 1;
-      const v = children[i];
-      if (color.get(v) === GRAY) {
-        back.add(`${u}\u0000${v}`);
-      } else if (color.get(v) === WHITE) {
-        parent.set(v, u);
-        color.set(v, GRAY);
-        stack.push([v, 0]);
-      }
-    }
-  }
-
-  const forward = unique.filter((e) => !back.has(`${e.source}\u0000${e.target}`));
-  return { forward, primaryParent: parent, byId };
+    if (seen.has(key)) return;
+    seen.add(key);
+    forward.push(e);
+  });
+  return { forward, primaryParent };
 }
 
 function centre(b) {

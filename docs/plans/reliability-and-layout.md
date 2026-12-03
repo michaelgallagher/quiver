@@ -198,6 +198,30 @@ The maintainer regenerates maps for the local prototypes into a gitignored outpu
 
 **Done when:** the viewer and the tests use the same module, the old branches are gone, and the layout report shows no regressions on web maps and the expected improvements on native maps.
 
+### Phase 2 progress (2026-12-03)
+
+**What landed:**
+
+- **Layout module.** `src/layout/index.js` holds the layout. It's a UMD module: `window.QuiverLayout` in the browser, `require` in Node. `build-viewer.js` copies it to `layout.js` next to `viewer.js`, `upgrade` picks it up the same way, and the viewer's `layoutGraph()` is now a thin call into it.
+- **Moved without changes first.** The code was moved unchanged, and module and viewer positions were identical on all 33 cases checked (the 10 fixtures plus 23 existing local maps).
+- **Faster tests and report.** They call the module directly through `src/layout/positions.js`. `test/layout-viewer.test.js` checks that the real viewer still draws exactly what the module returns. `layout-report --viewer` measures the real viewer when needed.
+- **Second pass gated.** The per-start column pass and per-column dagre pass now run only for maps without builder columns, such as web maps with several `--from` pages. On native maps the builders' rows and columns are kept. The `tab-app` fixture gained a second route into a screen, which reproduces the old split rows: the old code split 3 row groups, the new code splits none.
+- **Edge classifier.** `classifyEdges()` in `src/layout/index.js` sorts every edge into forward, back, cross-column, lateral, global or ignored, from the graph alone. The metrics use it, and the layout tags each drawn edge with `edgeClass`. Nothing renders differently because of the tag yet. Builders and row assignment start using the classes in Phase 3.1.
+
+**What the report showed on existing native maps:**
+
+| | Before Phase 2 | After Phase 2 |
+|---|---|---|
+| Rows split | 4–8 per map | 0 |
+| Forward-link crossings | — | down on 4 of 5 maps (for example 489 → 188, 647 → 198) |
+| Canvas area | — | smaller on 4 of 5 maps |
+| Forward links drawn upward or flat | 13–31 per map | 25–64 per map |
+| Straight single-child chains (spine) | — | down, to about 0.3–0.5 |
+
+The upward links and spine figures got worse because the builders' shortest-path rows are now visible instead of being overridden. Each row is also centred, with no attempt to place children under their parents. Phase 3.1 (rows follow the flow) and 3.2 (tree placement under a primary parent) address exactly these. Web maps are unchanged.
+
+**Still to decide:** stable layout (the last bullet of Phase 2 above) hasn't been built. It changes how search, filters and hiding behave, so it needs the maintainer's call.
+
 ## Phase 3: hand-drawn layout
 
 **Goal:** clear the `todo` layout tests and move the real-map metrics towards the targets. Land each step separately, with a before-and-after report.

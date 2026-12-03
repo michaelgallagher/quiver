@@ -6,9 +6,10 @@
  * box from the rendered SVG. Saved positions are never applied: this measures
  * the automatic layout only.
  *
- * This is the Phase 1 way to get positions. Once layout moves into
- * src/layout/ (Phase 2 of docs/plans/reliability-and-layout.md) the tests and
- * report can call the layout module directly instead.
+ * Since Phase 2 the viewer gets its positions from src/layout, so the tests
+ * and report call that directly (src/layout/positions.js). This end-to-end
+ * path is kept to check the real viewer still draws what the module returns
+ * (test/layout-viewer.test.js and `layout-report --viewer`).
  */
 const fs = require("fs");
 const os = require("os");

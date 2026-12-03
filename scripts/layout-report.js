@@ -5,22 +5,26 @@
  *
  * Usage:
  *   node scripts/layout-report.js <output-dir> [--only <name>]
- *                                 [--json <file>] [--compare <file>]
+ *                                 [--json <file>] [--compare <file>] [--viewer]
  *
  *   <output-dir>      a Quiver output dir (contains maps/<name>/graph-data.json),
  *                     or a single map dir
  *   --only <name>     only this map
  *   --json <file>     also write the results as JSON (use as a later baseline)
  *   --compare <file>  show the change against a previous --json result
+ *   --viewer          measure the real viewer in headless Chromium instead of
+ *                     calling src/layout directly (slower; same numbers unless
+ *                     the viewer and the module have drifted apart)
  *
- * Each map is re-rendered with the CURRENT viewer code, so the numbers reflect
- * this checkout, not the viewer the map was originally built with. Saved
- * positions are ignored.
+ * Each map is laid out with the CURRENT code, so the numbers reflect this
+ * checkout, not the code the map was originally built with. Saved positions
+ * are ignored.
  */
 const fs = require("fs");
 const path = require("path");
 const { measureLayout, closeBrowser } = require("./lib/viewer-positions");
 const { computeLayoutMetrics } = require("../src/layout/metrics");
+const { layoutPositions } = require("../src/layout/positions");
 
 // Metrics shown in the table, and which direction is better.
 const COLUMNS = [
@@ -36,12 +40,13 @@ const COLUMNS = [
 ];
 
 function parseArgs(argv) {
-  const args = { dir: null, only: null, json: null, compare: null };
+  const args = { dir: null, only: null, json: null, compare: null, viewer: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--only") args.only = argv[++i];
     else if (a === "--json") args.json = argv[++i];
     else if (a === "--compare") args.compare = argv[++i];
+    else if (a === "--viewer") args.viewer = true;
     else if (a === "-h" || a === "--help") args.help = true;
     else if (!args.dir) args.dir = a;
   }
@@ -88,7 +93,7 @@ function formatDelta(key, now, before, better) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || !args.dir) {
-    console.log("Usage: node scripts/layout-report.js <output-dir> [--only <name>] [--json <file>] [--compare <file>]");
+    console.log("Usage: node scripts/layout-report.js <output-dir> [--only <name>] [--json <file>] [--compare <file>] [--viewer]");
     process.exit(args.help ? 0 : 1);
   }
 
@@ -106,10 +111,11 @@ async function main() {
       const graph = readJson(path.join(map.dir, "graph-data.json"), null);
       if (!graph) continue;
       const runtime = readJson(path.join(map.dir, "runtime.json"), {});
-      const positions = await measureLayout(graph, {
+      const opts = {
         hasScreenshots: Boolean(runtime.hasScreenshots),
-        viewport: runtime.viewport || null,
-      });
+        viewport: runtime.viewport || undefined,
+      };
+      const positions = args.viewer ? await measureLayout(graph, opts) : layoutPositions(graph, opts);
       results[map.name] = computeLayoutMetrics(graph, positions);
     }
   } finally {

@@ -1,4 +1,4 @@
-// Layout tests: lay out each fixture graph with the real viewer and check it
+// Layout tests: lay out each fixture graph with src/layout and check it
 // against the hand-drawn targets in docs/plans/reliability-and-layout.md.
 //
 // Checks the current layout misses are marked `todo` with the reason. Phase 3
@@ -7,10 +7,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { FIXTURES } = require("./fixtures/graphs");
-const { measureLayout, closeBrowser } = require("../scripts/lib/viewer-positions");
+const { layoutPositions } = require("../src/layout/positions");
 const { computeLayoutMetrics } = require("../src/layout/metrics");
-
-test.after(closeBrowser);
 
 const cx = (b) => b.x + b.w / 2;
 const cy = (b) => b.y + b.h / 2;
@@ -22,10 +20,10 @@ const UNIVERSAL = {
   "forward links point down": ({ m }) => assert.equal(m.upwardForwardEdges, 0),
   "builder rows are kept": ({ m }) => assert.equal(m.splitRankGroups, 0),
   "forward links don't cross": ({ m }) => assert.equal(m.forwardCrossings, 0),
-  "same graph in a different order gives the same layout": async ({ fixture, pos }) => {
+  "same graph in a different order gives the same layout": ({ fixture, pos }) => {
     const g = fixture.build();
     const shuffled = { nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() };
-    const again = await measureLayout(shuffled, fixture.options || {});
+    const again = layoutPositions(shuffled, fixture.options || {});
     assert.deepEqual(again, pos);
   },
 };
@@ -96,6 +94,7 @@ const SPECIFIC = {
 
 // Checks the current layout fails, with the reason. Key: "<fixture> / <check>".
 const KNOWN_GAPS = {
+  "tab-app / forward links point down": "rows are shortest-path distance, so Appointments → Prescriptions is drawn flat (plan Phase 3.1)",
   "tab-app / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "sheet-flow / forward links don't cross": "the unreachable first step becomes its own column beside the flow",
   "sheet-flow / an unreachable first step is not a start column": "unreachable screens become start columns (plan Phase 3.8)",
@@ -120,7 +119,7 @@ const KNOWN_GAPS = {
 for (const [name, fixture] of Object.entries(FIXTURES)) {
   test(`layout: ${name}`, async (t) => {
     const graph = fixture.build();
-    const pos = await measureLayout(graph, fixture.options || {});
+    const pos = layoutPositions(graph, fixture.options || {});
     const m = computeLayoutMetrics(graph, pos);
     const ctx = { fixture, graph, pos, m };
     const checks = { ...UNIVERSAL, ...(SPECIFIC[name] || {}) };
