@@ -441,8 +441,8 @@
       // Compute X positions.
       // When subgraph ownership is available (native-mobile pipeline), pack
       // each subgraph into its own column: columns sit left-to-right in
-      // startOrder, each rank row centers on its column's midpoint. Otherwise
-      // fall back to the original global-centered layout.
+      // startOrder, and each column is a tidy tree (below). Otherwise keep
+      // dagre's X positions.
       const hasOwners = filteredNodes.some(n => n.subgraphOwner !== undefined);
       const COLUMN_GAP = 60;
 
@@ -481,32 +481,103 @@
 
         const columns = Object.values(columnsByOwner).sort((a, b) => a.order - b.order);
 
-        let currentLeft = MARGIN_X;
-        columns.forEach(col => {
-          const ranks = Object.keys(col.rankIds);
-          // Column width = widest rank row in this subgraph.
-          let colWidth = 0;
-          ranks.forEach(r => {
-            const ids = col.rankIds[r];
-            const rowW = ids.reduce((sum, id) => sum + layoutNodes[id].width, 0)
-              + HORIZ_GAP * Math.max(0, ids.length - 1);
-            if (rowW > colWidth) colWidth = rowW;
-          });
-          const colCenterX = currentLeft + colWidth / 2;
+        // Each column is drawn as a tidy tree (plan Phase 3.2). Every node
+        // hangs under one primary parent: an in-column parent on the row
+        // directly above (with longest-path rows there always is one), ties
+        // broken by visit order, then by source order. The first child
+        // continues the line straight down and the other children branch to
+        // the right. Subtrees are packed by their outlines row by row
+        // (Reingold–Tilford style), so a wide branch deep down doesn't push
+        // its siblings' upper rows apart. Other parents still get their edges.
+        const ownerOf = {};
+        filteredNodes.forEach(n => { ownerOf[n.id] = n.subgraphOwner || n.id; });
+        const edgeOrder = {};
+        const parentOf = {};
+        graph.edges.forEach((e, i) => {
+          if (e.type === 'nav' || e.isGlobalNav) return;
+          const u = e.source, v = e.target;
+          if (!layoutNodes[u] || !layoutNodes[v] || u === v) return;
+          if (nodeRank[u] === undefined || nodeRank[v] === undefined) return;
+          if (ownerOf[u] !== ownerOf[v] || startNodeIds.has(v)) return;
+          if (nodeRank[u] !== nodeRank[v] - 1) return;
+          const key = u + '\u0000' + v;
+          if (edgeOrder[key] === undefined) edgeOrder[key] = i;
+          const current = parentOf[v];
+          const better = current === undefined
+            || (nodeVisitOrder[u] ?? Infinity) < (nodeVisitOrder[current] ?? Infinity)
+            || ((nodeVisitOrder[u] ?? Infinity) === (nodeVisitOrder[current] ?? Infinity)
+              && i < edgeOrder[current + '\u0000' + v]);
+          if (better) parentOf[v] = u;
+        });
+        const childrenOf = {};
+        Object.keys(parentOf).forEach(v => {
+          const u = parentOf[v];
+          (childrenOf[u] = childrenOf[u] || []).push(v);
+        });
+        const siblingOrder = (u) => (a, b) =>
+          (nodeVisitOrder[a] ?? Infinity) - (nodeVisitOrder[b] ?? Infinity)
+          || edgeOrder[u + '\u0000' + a] - edgeOrder[u + '\u0000' + b];
+        Object.keys(childrenOf).forEach(u => childrenOf[u].sort(siblingOrder(u)));
 
-          ranks.forEach(r => {
-            const ids = col.rankIds[r];
-            const rowWidth = ids.reduce((sum, id) => sum + layoutNodes[id].width, 0)
-              + HORIZ_GAP * Math.max(0, ids.length - 1);
-            let x = colCenterX - rowWidth / 2;
-            ids.forEach(id => {
-              const n = layoutNodes[id];
-              n.x = x + n.width / 2;
-              x += n.width + HORIZ_GAP;
+        // A contour maps rank -> [left, right], relative to the subtree's
+        // anchor (the x centre of its root).
+        const offsetOf = {}; // child -> x offset from its parent's centre
+        const packSide = (contours) => {
+          // Place contours left to right, each as close as the ones before
+          // allow. Returns the offsets and the merged contour.
+          const offsets = [];
+          const merged = {};
+          contours.forEach((c, i) => {
+            let shift = 0;
+            if (i > 0) {
+              shift = -Infinity;
+              Object.keys(c).forEach(r => {
+                if (merged[r]) shift = Math.max(shift, merged[r][1] + HORIZ_GAP - c[r][0]);
+              });
+              if (shift === -Infinity) {
+                // No shared rows: sit just right of everything so far.
+                const right = Math.max(...Object.values(merged).map(m => m[1]));
+                const left = Math.min(...Object.values(c).map(m => m[0]));
+                shift = right + HORIZ_GAP - left;
+              }
+              shift = Math.max(shift, offsets[i - 1]);
+            }
+            offsets.push(shift);
+            Object.keys(c).forEach(r => {
+              const l = c[r][0] + shift, rt = c[r][1] + shift;
+              merged[r] = merged[r] ? [Math.min(merged[r][0], l), Math.max(merged[r][1], rt)] : [l, rt];
             });
           });
+          return { offsets, merged };
+        };
+        const contourOf = (id) => {
+          const w = layoutNodes[id].width;
+          const kids = childrenOf[id] || [];
+          const { offsets, merged } = packSide(kids.map(contourOf));
+          kids.forEach((k, i) => { offsetOf[k] = offsets[i]; });
+          merged[nodeRank[id]] = [-w / 2, w / 2];
+          return merged;
+        };
+        const placeFrom = (id, x) => {
+          layoutNodes[id].x = x;
+          (childrenOf[id] || []).forEach(k => placeFrom(k, x + offsetOf[k]));
+        };
 
-          currentLeft += colWidth + COLUMN_GAP;
+        let currentLeft = MARGIN_X;
+        columns.forEach(col => {
+          const ids = [].concat(...Object.values(col.rankIds));
+          const roots = ids
+            .filter(id => parentOf[id] === undefined)
+            .sort((a, b) =>
+              (a === col.owner ? -1 : b === col.owner ? 1 : 0)
+              || nodeRank[a] - nodeRank[b]
+              || (nodeVisitOrder[a] ?? Infinity) - (nodeVisitOrder[b] ?? Infinity)
+              || (a < b ? -1 : a > b ? 1 : 0));
+          const { offsets, merged } = packSide(roots.map(contourOf));
+          const left = Math.min(...Object.values(merged).map(m => m[0]));
+          const right = Math.max(...Object.values(merged).map(m => m[1]));
+          roots.forEach((r, i) => placeFrom(r, currentLeft - left + offsets[i]));
+          currentLeft += right - left + COLUMN_GAP;
         });
 
         // Overflow column: pack unranked nodes into a rightmost column so

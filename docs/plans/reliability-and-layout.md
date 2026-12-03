@@ -260,6 +260,25 @@ The upward and flat links that remain all run between columns. Crossings went up
 
 Layout tests: three known gaps cleared (tab-app, hub-shortcut and web-chrome "forward links point down"), as well as the "rows follow the flow" rank test. 26 known gaps remain.
 
+**3.2 Tree placement under a primary parent (2026-12-03).** The column branch of `layoutCore` in `src/layout/index.js` no longer centres each row. Each column is a tidy tree. A screen's primary parent is an in-column parent on the row directly above it; with longest-path rows there is always one. Ties go to the lowest `visitOrder`, then source order. The plan said "the forward parent with the lowest row". I took the parent directly above instead, so a step sits under the step before it rather than under a shortcut from higher up.
+
+The first child continues straight down, and later children branch to the right. Subtrees are packed by their outlines row by row (Reingold–Tilford style). Virtual branch owners inferred for hub-shaped graphs (`src/infer-subgraph-owners.js`) now start one row below the hub instead of level with it.
+
+| Map (local, re-ranked) | Forward crossings | Spine | Mean parent offset | Area |
+|---|---|---|---|---|
+| iOS, 91 screens | 383 → 156 | 0.2 → 1 | 3.06 → 3.87 | 18.8M → 25.0M |
+| iOS demo, 85 screens | 142 → 138 | 0.385 → 1 | 2.79 → 3.49 | 18.6M → 20.2M |
+| Android, 73 screens | 360 → 157 | 0.5 → 1 | 2.85 → 3.41 | 19.4M → 20.6M |
+| Android demo, 73 screens | 284 → 151 | 0.333 → 1 | 1.48 → 1.22 | 15.2M → 17.1M |
+
+Against the figures before Phase 3, crossings are halved on the iOS map, about the same on both Android maps, and 22% higher on the iOS demo (113 → 138). Every single-child chain is now straight. Maps are 6–33% bigger, because a parent sits over its first child instead of over the middle of its row.
+
+Mean parent offset rose on three maps. It measures distance from the parent chosen by `classifyEdges()`, which is the first parent the depth-first walk finds, not the layout's primary parent. Those differ when a screen has several parents.
+
+The biggest remaining width is screens with a dozen or more direct children, which make one long row. Step 3.3 wraps them. Web and scenario maps are unchanged.
+
+Layout tests: three more known gaps cleared (hub-shortcut "straight line", and hub-branches "forward links point down" and "branches sit below the hub"). Two new tab-app checks pin the tree shape. 23 known gaps remain.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

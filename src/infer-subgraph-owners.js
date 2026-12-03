@@ -68,6 +68,13 @@ function inferVirtualSubgraphOwners(graph) {
   ];
 
   assignSubgraphLayout({ nodes: graph.nodes, edges: graph.edges, primaryStarts, lateralEdgePairs: new Set() });
+
+  // The virtual owners are the hub's children, so their columns start one
+  // row below the hub instead of level with it.
+  const virtualOwners = new Set(candidates);
+  for (const n of graph.nodes) {
+    if (virtualOwners.has(n.subgraphOwner) && n.layoutRank !== undefined) n.layoutRank += 1;
+  }
 }
 
 /**

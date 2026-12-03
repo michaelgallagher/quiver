@@ -42,6 +42,19 @@ const SPECIFIC = {
       const profile = ["Profile", "Settings", "Notifications", "LinkedProfiles"];
       assert.ok(right(home) < left(messages) && right(messages) < left(profile));
     },
+    "a flow runs straight down under the screen before it": ({ pos }) => {
+      const chains = [["Home", "Appointments", "Book", "Confirmed"], ["Prescriptions", "Order", "OrderReview", "OrderSent"], ["Messages", "Inbox", "MessageDetail", "Reply"]];
+      for (const chain of chains) {
+        for (let i = 1; i < chain.length; i++) {
+          assert.equal(cx(pos[chain[i]]), cx(pos[chain[i - 1]]), `${chain[i]} is not under ${chain[i - 1]}`);
+          assert.ok(cy(pos[chain[i]]) > cy(pos[chain[i - 1]]), `${chain[i]} is not below ${chain[i - 1]}`);
+        }
+      }
+    },
+    "later children branch to the right, in source order": ({ pos }) => {
+      assert.ok(cx(pos.Book) < cx(pos.Past) && cx(pos.Past) < cx(pos.Prescriptions));
+      assert.ok(cx(pos.Settings) < cx(pos.LinkedProfiles));
+    },
   },
   "sheet-flow": {
     "an unreachable first step is not a start column": ({ m }) => assert.equal(m.startColumns, 1),
@@ -98,7 +111,6 @@ const KNOWN_GAPS = {
   "sheet-flow / forward links don't cross": "the unreachable first step becomes its own column beside the flow",
   "sheet-flow / an unreachable first step is not a start column": "unreachable screens become start columns (plan Phase 3.8)",
   "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "hub-shortcut / the flow is a straight line despite the shortcut": "rows are shortest-path distance (plan Phase 3.1)",
   "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "web-chrome / forward links don't cross": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
   "web-chrome / same graph in a different order gives the same layout": "layout depends on node and edge order",
@@ -108,8 +120,6 @@ const KNOWN_GAPS = {
   "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "preview-host / a preview host is not a start column": "preview hosts become start columns (plan Phase 3.8)",
   "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "hub-branches / forward links point down": "virtual owners sit on the hub's row (plan Phase 3.2)",
-  "hub-branches / branches sit below the hub": "virtual owners sit on the hub's row (plan Phase 3.2)",
   "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",
 };
 
