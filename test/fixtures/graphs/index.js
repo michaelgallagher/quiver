@@ -178,6 +178,22 @@ function longList() {
   return graph;
 }
 
+// 12. A scenario map whose recorded rows differ from the link structure:
+//     /results was recorded on the same row as /search, the step before it.
+//     Dagre puts it a row lower, at the same X as /account.
+function revisitedRow() {
+  const order = ["/start", "/search", "/results", "/account", "/settings"];
+  const edges = ["/start>/search", "/search>/results", "/start>/account", "/account>/settings"].map((s) => edge(s));
+  const nodes = nodesFor(edges, [], "page");
+  const rank = { "/start": 0, "/search": 1, "/results": 1, "/account": 1, "/settings": 2 };
+  for (const n of nodes) {
+    n.visitOrder = order.indexOf(n.id);
+    n.layoutRank = rank[n.id];
+  }
+  nodes.find((n) => n.id === "/start").isStartNode = true;
+  return { nodes, edges };
+}
+
 const FIXTURES = {
   "tab-app": { build: tabApp },
   "sheet-flow": { build: sheetFlow },
@@ -190,6 +206,7 @@ const FIXTURES = {
   "hub-branches": { build: hubBranches },
   "scenario-visits": { build: scenarioVisits },
   "long-list": { build: longList },
+  "revisited-row": { build: revisitedRow, options: { hasScreenshots: true, viewport: { width: 375, height: 812 } } },
 };
 
 module.exports = { FIXTURES };

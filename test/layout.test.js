@@ -116,6 +116,16 @@ const SPECIFIC = {
       assert.equal(cx(pos.ApplyCheck), cx(pos.Apply));
     },
   },
+  "revisited-row": {
+    "cards that share a row are a gap apart": ({ pos }) => {
+      const row = ["/search", "/results", "/account"].map((id) => pos[id]).sort((a, b) => a.x - b.x);
+      for (let i = 1; i < row.length; i++) {
+        assert.equal(row[i].y, row[0].y);
+        const gap = row[i].x - (row[i - 1].x + row[i - 1].w);
+        assert.ok(gap >= 32, `gap is ${gap}px`);
+      }
+    },
+  },
   "scenario-visits": {
     "screens on the same row follow visit order": ({ pos }) => {
       assert.ok(cx(pos["/clinics"]) < cx(pos["/reports"]));
@@ -139,6 +149,8 @@ const KNOWN_GAPS = {
   "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "long-list / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "revisited-row / forward links point down": "scenario rows can put a step beside the step before it",
+  "revisited-row / same graph in a different order gives the same layout": "layout depends on node and edge order",
 };
 
 for (const [name, fixture] of Object.entries(FIXTURES)) {

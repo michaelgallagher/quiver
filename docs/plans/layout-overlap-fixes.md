@@ -1,6 +1,6 @@
 # Layout — screenshot overlap fixes
 
-> **Superseded (2026-12-03)** by [`reliability-and-layout.md`](reliability-and-layout.md). Layer 1 (spacing) is Phase 3.5 of that plan. Layer 2 isn't needed once Phase 2 removes the per-column dagre pass. This doc is kept for context until that plan lands, then it moves to `archive/`.
+> **Superseded (2026-12-03)** by [`reliability-and-layout.md`](reliability-and-layout.md). Layer 1 (spacing) is Phase 3.5 of that plan. Cause 2 still applied to maps with rows but no columns; Phase 3.5 handles it by pushing each row's cards apart, so Layers 2 and 3 aren't needed. This doc is kept for context until that plan lands, then it moves to `archive/`.
 
 > **Status: planning. Gated on [`layout-subgraph-ownership.md`](layout-subgraph-ownership.md) shipping first.** Logical grouping (1a + 1b) reduces overlap pressure on its own; this plan addresses what's left.
 >

@@ -305,6 +305,23 @@ Native maps are unchanged: their screenshots are all the size of the device scre
 
 Layout tests: the tall-screenshot known gap ("one long page doesn't stretch its row") is cleared. 23 known gaps remain across the test suites.
 
+**3.5 Spacing (2026-12-03).** `getSpacing` in `src/layout/index.js` sets the gaps between cards. Full screenshot cards get 32px between cards, 70px between rows and 80px between columns. Label-only cards and thumbnails keep 15, 50 and 60px. The gaps apply to the column tree, the leaf grid and both dagre passes. The between-card and between-row gaps are Layer 1 of `layout-overlap-fixes.md`. The column gap isn't from that doc: I raised it so columns stay further apart than siblings.
+
+Wider gaps alone didn't change overlaps. Four web maps still had 1–7 overlapping cards, all on maps with rows but no columns. That branch keeps dagre's X, but dagre worked X out for its own rows, so two cards it put on different rows could land on the same row of ours at the same X. This is cause 2 in `layout-overlap-fixes.md`. Earlier I assumed Phase 2 had removed it, but it only applied to maps with columns. Each row in that branch is now pushed apart, in dagre's left-to-right order, until its cards are a gap apart. A new `revisited-row` fixture reproduces it: it overlaps on the 3.4 layout and doesn't now.
+
+| Map (local) | Overlaps | Spine | Area |
+|---|---|---|---|
+| Android, 23 screens (no columns) | 7 → 0 | 1 → 0.6 | 2.6M → 2.9M |
+| Web scenario, 15 pages | 1 → 0 | 0.714 → 0.571 | 3.4M → 3.9M |
+| Web scenario, 7 pages | 1 → 0 | 0.5 | 0.8M → 1.2M |
+| Web scenario, 4 pages | 1 → 0 | 1 | 0.2M |
+| iOS, 91 screens | 0 | 1 | 25.0M → 29.0M |
+| Android, 73 screens | 0 | 1 | 17.5M → 20.2M |
+
+No local map has overlapping cards now. Most maps are 12–17% bigger from the gaps, which is the trade the plan expected. Small maps whose rows were pushed apart grew more: the 7-page scenario by half. Mean parent offset rises by about the same share, because it's measured in card widths including gaps. Crossings are unchanged, apart from +1 on the largest web map. On the two maps where the spine dropped, a card that was pushed right no longer sits straight under its parent. Maps without columns still have no tree placement. Step 3.9 gives static web maps columns, and scenario maps need the same.
+
+Layout tests: the new fixture adds a "cards that share a row are a gap apart" check and two known gaps: "forward links point down" (its recorded rows put a step beside the step before it, as on the real scenario maps) and the shuffled-order check that step 3.10 fixes. 25 known gaps remain across the test suites.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

@@ -63,6 +63,8 @@ Layout lives in [`src/layout/index.js`](../src/layout/index.js). The viewer load
 
 Every card in a map is the same size. With screenshots, the image area has the shape of the map's viewport, and each screenshot is cropped to its top-left corner, which is what the device shows before scrolling. The side panel shows the whole page. A long scrolling page no longer makes its row taller than the others.
 
+Cards with full screenshots get wider gaps (32px between cards, 70px between rows, 80px between columns) than label-only cards and thumbnails (15, 50 and 60px).
+
 ### With subgraph owners — column-packed
 
 When the tool detects subgraph owners (e.g. Android bottom-nav tabs, iOS `TabView` tabs, hub-shaped graphs, or web jump-off subgraphs propagated from a native handoff), the layout is **column-packed**: each detected tab/section gets its own column, ranks flow top-to-bottom within each column, and columns sit left-to-right in `startOrder`. This keeps each tab's content visually grouped. The rows and columns are exactly the ones the map builders assigned: a screen's row is the longest path to it from its column's start, so a shortcut doesn't pull a deep step up.
@@ -71,7 +73,7 @@ Within a column, screens are laid out as a tree. Each screen hangs under one par
 
 ### With ranks but no owners — Dagre tree shape on rank rows
 
-When nodes carry `layoutRank` but no `subgraphOwner` (typical for iOS prototypes without explicit tabs, and for many web scenarios), the tool keeps Dagre's computed X positions — Dagre laid out the actual edges with `rankdir: 'TB'`, so its X reflects tree structure (children sit horizontally under their parents). Y is overridden with rank-based stacking so rank rows align cleanly.
+When nodes carry `layoutRank` but no `subgraphOwner` (typical for iOS prototypes without explicit tabs, and for many web scenarios), the tool keeps Dagre's computed X positions — Dagre laid out the actual edges with `rankdir: 'TB'`, so its X reflects tree structure (children sit horizontally under their parents). Y is overridden with rank-based stacking so rank rows align cleanly. Dagre's X was worked out for its own rows, so two cards it put on different rows can land on the same row here. Cards on each row are pushed apart, keeping Dagre's left-to-right order, until they're a gap apart.
 
 A future improvement (Part B in [roadmap.md](plans/roadmap.md#workstream-2--tree-shaped-layout)) will infer virtual subgraph owners from hub-shaped graphs, bringing iOS-without-tabs and web-without-mutual-tabs into the column-packed layout. For now this rank-row tree shape replaces what was previously a centred-blob fallback.
 

@@ -70,6 +70,16 @@
     return (vp.height || 812) / (vp.width || 375);
   }
 
+  // Gaps between cards. Full screenshot cards are tall and carry a border and
+  // shadow, so they get more room than label-only cards or thumbnails.
+  function getSpacing(options) {
+    const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
+    const screens = opts.hasScreenshots && !opts.hideScreenshots && !opts.thumbnailMode;
+    return screens
+      ? { node: 32, rank: 70, column: 80 }
+      : { node: 15, rank: 50, column: 60 };
+  }
+
   // Returns the point on the border of a rectangle (cx, cy, w, h) that lies
   // on the straight line towards (targetX, targetY).
   function getEdgePoint(cx, cy, w, h, targetX, targetY) {
@@ -284,6 +294,7 @@
     const provenanceFilter = opts.provenanceFilter || "";
     const manualPositions = opts.manualPositions || {};
     const getNodeDimsFor = (node) => getNodeDims(node, opts);
+    const spacing = getSpacing(opts);
 
     let layoutNodes = {};
     let layoutEdges = [];
@@ -292,8 +303,8 @@
     const g = new dagre.graphlib.Graph();
     g.setGraph({
       rankdir: 'TB',
-      nodesep: 15,
-      ranksep: 50,
+      nodesep: spacing.node,
+      ranksep: spacing.rank,
       edgesep: 8,
       marginx: 30,
       marginy: 30,
@@ -410,8 +421,8 @@
     // instead of relying on dagre's X positions (which were computed for
     // dagre's own rank structure, not ours).
     if (hasRanks) {
-      const RANK_GAP = 50;
-      const HORIZ_GAP = 15;
+      const RANK_GAP = spacing.rank;
+      const HORIZ_GAP = spacing.node;
       const MARGIN_X = 30;
 
       // Compute Y positions: stack ranks top-to-bottom. `rowOf` gives each
@@ -442,7 +453,7 @@
       // startOrder, and each column is a tidy tree (below). Otherwise keep
       // dagre's X positions.
       const hasOwners = filteredNodes.some(n => n.subgraphOwner !== undefined);
-      const COLUMN_GAP = 60;
+      const COLUMN_GAP = spacing.column;
 
       if (hasOwners) {
         // Group nodes by (owner, rank).
@@ -651,6 +662,27 @@
         //
         // See plans/roadmap.md WS2 Part A. Part B (generalised virtual
         // subgraph-owner inference) is the deeper improvement on top of this.
+        //
+        // Dagre's X was worked out for dagre's own rows, so two cards it put
+        // on different rows can land on the same row of ours at the same X.
+        // Keep dagre's left-to-right order within each row and push cards
+        // right until they're a gap apart.
+        const rows = {};
+        Object.keys(layoutNodes).forEach(id => {
+          const r = nodeRank[id];
+          if (r !== undefined) (rows[r] = rows[r] || []).push(layoutNodes[id]);
+        });
+        Object.values(rows).forEach(row => {
+          row.sort((a, b) =>
+            a.x - b.x ||
+            (a.visitOrder ?? Infinity) - (b.visitOrder ?? Infinity) ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          for (let i = 1; i < row.length; i++) {
+            const prev = row[i - 1];
+            const min = prev.x + prev.width / 2 + HORIZ_GAP + row[i].width / 2;
+            if (row[i].x < min) row[i].x = min;
+          }
+        });
       }
     }
 
@@ -770,8 +802,8 @@
           const sg = new dagre.graphlib.Graph();
           sg.setGraph({
             rankdir: 'TB',
-            nodesep: 15,
-            ranksep: 50,
+            nodesep: spacing.node,
+            ranksep: spacing.rank,
             edgesep: 8,
             marginx: 0,
             marginy: 0,
@@ -905,5 +937,5 @@
     return { nodes: layoutNodes, edges: layoutEdges, graph: g };
   }
 
-  return { layout, classifyEdges, getNodeDims, cardRatio, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
+  return { layout, classifyEdges, getNodeDims, cardRatio, getSpacing, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
 });
