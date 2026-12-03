@@ -1568,7 +1568,7 @@ function generateViewerJs() {
   let layoutNodes = {};
   let layoutEdges = [];
   let showLabels = true;
-  let thumbnailMode = false; // false = full page, true = compact thumbnail
+  let thumbnailMode = false; // false = one screen per card, true = compact thumbnail
   let hideScreenshots = false;
   let hubFilter = '';
   let searchTerm = '';
@@ -2225,7 +2225,11 @@ function generateViewerJs() {
         group.appendChild(hubStrip);
       }
 
-      // Screenshot — full page by default, cropped thumbnail when thumbnailMode is on
+      // Screenshot, cropped to the top-left corner: what the device shows
+      // before scrolling. Every card is the same size, so a long page shows
+      // only its first screen here; the side panel shows the whole page. Web
+      // screenshots are never shorter than the viewport, but a page that
+      // overflows sideways is wider, so crop from the left, not the middle.
       if (hasScreenshots && !hideScreenshots && node.screenshot) {
         const imgWidth = node.width - IMG_PAD * 2;
         const imgHeight = node.height - LABEL_AREA - IMG_PAD;
@@ -2235,9 +2239,7 @@ function generateViewerJs() {
         img.setAttribute('y', IMG_PAD);
         img.setAttribute('width', imgWidth);
         img.setAttribute('height', imgHeight);
-        // Full-page: fit entire screenshot without cropping
-        // Thumbnail: crop to top portion only
-        img.setAttribute('preserveAspectRatio', thumbnailMode ? 'xMidYMin slice' : 'xMidYMid meet');
+        img.setAttribute('preserveAspectRatio', 'xMinYMin slice');
         img.setAttribute('class', 'node-screenshot');
         // Clip to rounded rect
         const clipId = 'clip-' + node.id.replace(/[^a-zA-Z0-9]/g, '-');
@@ -2658,12 +2660,12 @@ function generateViewerJs() {
     document.querySelectorAll('.node-group').forEach(ng => { ng.style.opacity = ''; });
   }
 
-  // Thumbnail / full-page toggle
+  // Thumbnail / screen toggle
   window.toggleThumbnail = function() {
     thumbnailMode = !thumbnailMode;
     try { localStorage.setItem(viewModeKey, thumbnailMode ? 'thumbnail' : 'full'); } catch(e) {}
     const btn = document.getElementById('toggle-thumbnail');
-    btn.textContent = thumbnailMode ? 'Show full pages' : 'Show thumbnails';
+    btn.textContent = thumbnailMode ? 'Show screens' : 'Show thumbnails';
     btn.setAttribute('aria-pressed', String(thumbnailMode));
     render();
   };
@@ -3517,7 +3519,7 @@ function generateViewerJs() {
   if (hasScreenshots) {
     const btn = document.getElementById('toggle-thumbnail');
     btn.style.display = '';
-    btn.textContent = thumbnailMode ? 'Show full pages' : 'Show thumbnails';
+    btn.textContent = thumbnailMode ? 'Show screens' : 'Show thumbnails';
     btn.setAttribute('aria-pressed', String(thumbnailMode));
     const ssBtn = document.getElementById('toggle-screenshots');
     ssBtn.style.display = '';

@@ -288,6 +288,23 @@ Layout tests: three more known gaps cleared (hub-shortcut "straight line", and h
 
 The other maps have no screen with more than 6 leaf children, so they're unchanged. That includes the 91-screen iOS map, which has the widest rows: its width comes from many parents each with a few children, not from long lists. Lower thresholds didn't pay off. At "more than 3", its area fell only from 25.0M to 22.9M, and crossings rose by 37. Upward links on the Android map went from 6 to 9: these are links from a wrapped card on a lower grid row to a screen on a row it now sits below.
 
+**3.4 Uniform cards (2026-12-03).** Every card in a map is now the same size. `getNodeDims` in `src/layout/index.js` gives every screenshot card an image area with the viewport's shape and ignores `screenshotAspectRatio`. The viewer crops each screenshot to its top-left corner (`xMinYMin slice`), which is what the device shows before scrolling. The side panel already showed the whole page. The "Show full pages" toggle is now "Show screens". Thumbnail mode is unchanged.
+
+The crop starts from the left, not the middle, because some web pages overflow sideways and their screenshots are wider than the viewport. Web screenshots are never shorter than the viewport. The stored `screenshotAspectRatio` doesn't always match the image file, so the viewer doesn't rely on it.
+
+| Map (local) | Forward crossings | Area |
+|---|---|---|
+| Web, 64 screens | 34 → 21 | 18.1M → 13.1M |
+| Web, 326 pages | 1946 → 2151 | 370.8M → 158.1M |
+| Web, 246 pages | 977 → 926 | 97.7M → 80.0M |
+| Web scenario, 16 pages | 8 → 2 | 2.5M → 1.2M |
+
+Native maps are unchanged: their screenshots are all the size of the device screen already. Overlaps didn't change on any map. The largest web map is less than half its old size. Its crossings rose by 11%, because more pages now sit side by side on each row.
+
+"Upward or flat" links rose by 2–6 on the web scenario maps. This is a measurement effect, not a layout change: some consecutive scenario steps are drawn side by side on one row. Before, their cards had different heights, so their centres differed by a few pixels and the check counted those links as pointing down. The same maps without screenshots show the same flat links. Steps on one row are a scenario-layout issue for a later step.
+
+Layout tests: the tall-screenshot known gap ("one long page doesn't stretch its row") is cleared. 23 known gaps remain across the test suites.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.
@@ -343,5 +360,5 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 
 1. ~~**Stable layout** (Phase 2).~~ Decided: keep the layout fixed, with an optional Close gaps button. Built.
 2. **Hide secondary edges by default** (Phase 3.6). Back, global and cross-column edges show on focus, hover or toggle. Recommended.
-3. **Cropped card screenshots** (Phase 3.4). The full-length screenshot moves to the side panel. Recommended.
+3. ~~**Cropped card screenshots** (Phase 3.4).~~ Built: cards show the top of the page, and the side panel shows the whole page.
 4. **Shelve unreachable screens** (Phase 3.8), and drop preview hosts from the map entirely.

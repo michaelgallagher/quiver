@@ -47,24 +47,27 @@
     cache: null,
   };
 
-  // Returns { w, h } for a node, varying by thumbnailMode.
-  // When a node has a screenshotAspectRatio, use it for dynamic height.
+  // Returns { w, h } for a node. Every card in a map is the same size: with
+  // screenshots, the image area has the viewport's shape (a device screen), and
+  // the viewer crops taller screenshots to the top of the page. The node is
+  // unused but kept so callers can size per node if that ever changes.
   function getNodeDims(node, options) {
     const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
-    const vp = opts.viewport || DEFAULT_OPTIONS.viewport;
     const w = NODE_WIDTH;
     if (!opts.hasScreenshots || opts.hideScreenshots) {
       return { w, h: 56 };
     }
-    const imgW = w - IMG_PAD * 2;
     if (opts.thumbnailMode) {
       return { w, h: 90 + LABEL_AREA + IMG_PAD };
     }
-    const ratio = (node && node.screenshotAspectRatio)
-      ? node.screenshotAspectRatio
-      : (vp.height || 812) / (vp.width || 375);
-    const imgH = Math.round(imgW * ratio);
+    const imgH = Math.round((w - IMG_PAD * 2) * cardRatio(opts));
     return { w, h: imgH + LABEL_AREA + IMG_PAD };
+  }
+
+  // Height-to-width ratio of a card's screenshot area: the viewport's.
+  function cardRatio(options) {
+    const vp = (options && options.viewport) || DEFAULT_OPTIONS.viewport;
+    return (vp.height || 812) / (vp.width || 375);
   }
 
   // Returns the point on the border of a rectangle (cx, cy, w, h) that lies
@@ -902,5 +905,5 @@
     return { nodes: layoutNodes, edges: layoutEdges, graph: g };
   }
 
-  return { layout, classifyEdges, getNodeDims, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
+  return { layout, classifyEdges, getNodeDims, cardRatio, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
 });

@@ -132,7 +132,6 @@ const KNOWN_GAPS = {
   "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "web-chrome / forward links don't cross": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
   "web-chrome / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "tall-screenshot / one long page doesn't stretch its row": "row height comes from the tallest screenshot (plan Phase 3.4)",
   "tall-screenshot / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "static-sections / each URL section is its own column": "static web maps have no section columns (plan Phase 3.9)",
   "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",

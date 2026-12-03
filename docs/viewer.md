@@ -26,7 +26,7 @@ The tool generates an interactive HTML viewer for each map. Open `index.html` in
 - **Toggle global nav**: show/hide global navigation edges (hidden by default in scenario mode)
 - **Provenance filter**: filter edges by source — runtime only, static only, or both
 - **Show/hide screenshots**: toggle between screenshot view and compact node view
-- **Thumbnail mode**: switch between full-page and compact thumbnail screenshots
+- **Thumbnail mode**: switch between screen-sized cards (the top of each page; the side panel shows the whole page) and compact thumbnails
 
 ## Repositioning nodes
 
@@ -60,6 +60,8 @@ Stale entries for node IDs that no longer exist in the current graph are inert �
 ## Layout
 
 Layout lives in [`src/layout/index.js`](../src/layout/index.js). The viewer loads it as `layout.js`, and the tests and `scripts/layout-report.js` call the same code in Node. The layout has three branches depending on what metadata the graph carries:
+
+Every card in a map is the same size. With screenshots, the image area has the shape of the map's viewport, and each screenshot is cropped to its top-left corner, which is what the device shows before scrolling. The side panel shows the whole page. A long scrolling page no longer makes its row taller than the others.
 
 ### With subgraph owners — column-packed
 
