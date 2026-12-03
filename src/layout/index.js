@@ -42,6 +42,9 @@
     provenanceFilter: "",
     // Positions the user dragged, keyed by node id ({ x, y } centre)
     manualPositions: {},
+    // Keep positions fixed when filters change (see layout())
+    stable: false,
+    cache: null,
   };
 
   // Returns { w, h } for a node, varying by thumbnailMode.
@@ -211,7 +214,65 @@
     return { classes, primaryParent };
   }
 
+  /**
+   * Lay out the graph.
+   *
+   * With options.stable, positions come from a layout of the WHOLE graph
+   * (no search, hub, provenance, global-nav or hidden-node filters), and the
+   * filters only decide which nodes and edges are returned. Filtering then
+   * never moves the nodes that stay on screen. Pass options.cache (any
+   * object, kept between calls) to reuse the whole-graph layout while the
+   * graph, card sizes and manual positions are unchanged.
+   *
+   * Without options.stable, the filtered graph is laid out on its own, which
+   * closes the gaps left by filtered-out nodes.
+   */
   function layout(graph, options) {
+    const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
+    if (!opts.stable) return layoutCore(graph, opts);
+
+    const unfiltered = {
+      ...opts,
+      hiddenNodes: [],
+      hubFilter: "",
+      searchTerm: "",
+      showGlobalNav: false,
+      provenanceFilter: "",
+    };
+    const cache = opts.cache || null;
+    const key = JSON.stringify([
+      opts.hasScreenshots,
+      opts.hideScreenshots,
+      opts.thumbnailMode,
+      opts.viewport,
+      opts.manualPositions,
+    ]);
+    let base = cache && cache.graph === graph && cache.key === key ? cache.base : null;
+    if (!base) {
+      base = layoutCore(graph, unfiltered);
+      if (cache) {
+        cache.graph = graph;
+        cache.key = key;
+        cache.base = base;
+      }
+    }
+
+    const hidden = opts.hiddenNodes instanceof Set ? opts.hiddenNodes.size : (opts.hiddenNodes || []).length;
+    const filtered = hidden > 0 || opts.hubFilter || opts.searchTerm || opts.showGlobalNav || opts.provenanceFilter;
+    // The filtered run decides what's drawn; the whole-graph run decides where.
+    const shown = filtered ? layoutCore(graph, opts) : base;
+
+    // Copies, so callers (the viewer's drag handling) can't change the cache.
+    const nodes = {};
+    for (const id of Object.keys(shown.nodes)) {
+      const at = base.nodes[id] || shown.nodes[id];
+      nodes[id] = { ...shown.nodes[id], x: at.x, y: at.y };
+    }
+    const edges = shown.edges.map((e) => ({ ...e, points: straightEdge(nodes, e.source, e.target) }));
+    return { nodes, edges, graph: shown.graph };
+  }
+
+  function layoutCore(graph, options) {
     const opts = { ...DEFAULT_OPTIONS, ...(options || {}) };
     const hiddenNodes = opts.hiddenNodes instanceof Set ? opts.hiddenNodes : new Set(opts.hiddenNodes || []);
     const hubFilter = opts.hubFilter || "";

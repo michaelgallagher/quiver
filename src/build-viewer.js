@@ -219,6 +219,7 @@ function renderMapShell({
         <button id="outline-toggle" type="button" onclick="toggleOutlineView()" aria-pressed="false">View as outline</button>
         <button type="button" onclick="fitToScreen()">Fit to screen</button>
         <button id="show-all-btn" type="button" onclick="showHiddenListPopover()" aria-haspopup="dialog" aria-expanded="false" style="display:none">Show hidden (0)</button>
+        <button id="close-gaps-btn" type="button" aria-pressed="false" style="display:none" title="Lay out only the pages shown, closing the gaps left by search, filters and hidden pages">Close gaps</button>
         <button id="node-actions-btn" type="button" onclick="openFocusedNodeMenu()" aria-haspopup="menu" aria-expanded="false" disabled title="Open actions for the focused node (Shift+F10)">Node actions</button>
         <button id="reset-positions-btn" type="button" onclick="resetPositions()">Reset positions</button>
         <button id="save-layout-btn" type="button" onclick="saveLayout()" style="display:none">Save layout</button>
@@ -637,6 +638,11 @@ body {
 }
 
 .toolbar-controls button:hover { background: var(--control-bg-hover); }
+
+.toolbar-controls button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 
 .toolbar-controls label {
   display: flex;
@@ -1568,6 +1574,10 @@ function generateViewerJs() {
   let searchTerm = '';
   let showGlobalNav = false;
   let provenanceFilter = '';
+  // Search, hub filter and hidden pages leave the remaining pages where they
+  // are (stable layout). "Close gaps" lays out only the pages shown instead.
+  let closeGaps = false;
+  const layoutCache = {};
   let outlineMode = false;
 
   // Generation ID — changes each time the map is rebuilt, so stale
@@ -1704,8 +1714,14 @@ function generateViewerJs() {
 
   // Lay out the graph with the current view state. Fills layoutNodes and
   // layoutEdges and returns the dagre graph.
+  function hasNodeFilters() {
+    return hiddenNodes.size > 0 || Boolean(hubFilter) || Boolean(searchTerm);
+  }
+
   function layoutGraph() {
     const result = QuiverLayout.layout(graph, {
+      stable: !(closeGaps && hasNodeFilters()),
+      cache: layoutCache,
       hasScreenshots,
       hideScreenshots,
       thumbnailMode,
@@ -2334,6 +2350,9 @@ function generateViewerJs() {
       showAllBtn.style.display = 'none';
     }
     document.getElementById('toggle-screenshots').style.display = hasScreenshots ? '' : 'none';
+    const closeGapsBtn = document.getElementById('close-gaps-btn');
+    closeGapsBtn.style.display = hasNodeFilters() ? '' : 'none';
+    closeGapsBtn.setAttribute('aria-pressed', String(closeGaps));
 
     // Apply transform
     applyTransform();
@@ -2535,6 +2554,12 @@ function generateViewerJs() {
     btn.setAttribute('aria-pressed', String(showLabels));
     btn.textContent = showLabels ? 'Hide labels' : 'Show labels';
     render();
+  });
+
+  document.getElementById('close-gaps-btn').addEventListener('click', () => {
+    closeGaps = !closeGaps;
+    render();
+    announceStatus(closeGaps ? 'Gaps closed: showing only matching pages, laid out together.' : 'Pages back in their usual positions.');
   });
 
   document.getElementById('hub-filter').addEventListener('change', (e) => {

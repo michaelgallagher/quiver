@@ -220,7 +220,7 @@ The maintainer regenerates maps for the local prototypes into a gitignored outpu
 
 The upward links and spine figures got worse because the builders' shortest-path rows are now visible instead of being overridden. Each row is also centred, with no attempt to place children under their parents. Phase 3.1 (rows follow the flow) and 3.2 (tree placement under a primary parent) address exactly these. Web maps are unchanged.
 
-**Still to decide:** stable layout (the last bullet of Phase 2 above) hasn't been built. It changes how search, filters and hiding behave, so it needs the maintainer's call.
+**Stable layout (built, 2026-12-03).** The maintainer chose to keep the layout fixed. `layout()` in `src/layout/index.js` takes `stable: true`: it lays out the whole graph once (cached by graph and card sizing), and search, hub filter, provenance filter, the global-nav toggle and hiding then choose which nodes and edges are drawn without moving any of them. Edges are redrawn as straight lines between the fixed positions. A **Close gaps** toolbar button, shown only while search, a hub filter or hidden pages are active, lays out just the visible pages instead. Covered by `test/layout-stable.test.js`.
 
 ## Phase 3: hand-drawn layout
 
@@ -294,7 +294,7 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 
 ## Decisions to confirm with the maintainer
 
-1. **Stable layout** (Phase 2). Filters and hiding don't reflow the map. Recommended.
+1. ~~**Stable layout** (Phase 2).~~ Decided: keep the layout fixed, with an optional Close gaps button. Built.
 2. **Hide secondary edges by default** (Phase 3.6). Back, global and cross-column edges show on focus, hover or toggle. Recommended.
 3. **Cropped card screenshots** (Phase 3.4). The full-length screenshot moves to the side panel. Recommended.
 4. **Shelve unreachable screens** (Phase 3.8), and drop preview hosts from the map entirely.

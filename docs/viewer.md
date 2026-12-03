@@ -16,7 +16,8 @@ The tool generates an interactive HTML viewer for each map. Open `index.html` in
   - Incoming and outgoing edges with labels
   - Provenance badges (runtime vs static, where applicable)
   - **Hide this page** button (see [Hiding nodes](#hiding-nodes))
-- **Search** to filter pages by name or URL path
+- **Search** to filter pages by name or URL path (the layout stays fixed; see [Search, filters and hiding keep the layout fixed](#search-filters-and-hiding-keep-the-layout-fixed))
+- **Close gaps**: shown while search, a hub filter or hidden pages are active; lays out only the pages shown
 
 ## Filters and toggles
 
@@ -73,6 +74,12 @@ A future improvement (Part B in [roadmap.md](plans/roadmap.md#workstream-2--tree
 ### Without ranks — pure Dagre
 
 For very simple prototypes where no rank metadata is present, Dagre handles the layout end-to-end based on graph structure. When such a map has several start pages (for example, `--from` with more than one page), each start's pages are laid out separately and placed side by side.
+
+### Search, filters and hiding keep the layout fixed
+
+The map is laid out once from the full graph. Search, the hub and provenance filters, the global-nav toggle and hiding pages only change which pages and links are drawn; nothing else moves, so the map keeps its shape while you explore it. Links are drawn as straight lines between the fixed cards while a filter is active.
+
+While search, a hub filter or hidden pages leave gaps, the toolbar shows a **Close gaps** button. Pressing it lays out only the pages shown, packing them together; pressing it again (or clearing the filters) returns to the full-map positions. Manual positions are kept either way.
 
 ## Web jump-off rendering
 
