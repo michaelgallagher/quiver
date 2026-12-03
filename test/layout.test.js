@@ -1,0 +1,140 @@
+// Layout tests: lay out each fixture graph with the real viewer and check it
+// against the hand-drawn targets in docs/plans/reliability-and-layout.md.
+//
+// Checks the current layout misses are marked `todo` with the reason. Phase 3
+// of the plan clears them; when a todo check starts passing, remove it from
+// KNOWN_GAPS so it can't quietly regress again.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { FIXTURES } = require("./fixtures/graphs");
+const { measureLayout, closeBrowser } = require("../scripts/lib/viewer-positions");
+const { computeLayoutMetrics } = require("../src/layout/metrics");
+
+test.after(closeBrowser);
+
+const cx = (b) => b.x + b.w / 2;
+const cy = (b) => b.y + b.h / 2;
+
+// Checks every fixture should pass.
+const UNIVERSAL = {
+  "every node is drawn": ({ m }) => assert.equal(m.missingNodes, 0),
+  "no overlapping cards": ({ m }) => assert.equal(m.overlaps, 0),
+  "forward links point down": ({ m }) => assert.equal(m.upwardForwardEdges, 0),
+  "builder rows are kept": ({ m }) => assert.equal(m.splitRankGroups, 0),
+  "forward links don't cross": ({ m }) => assert.equal(m.forwardCrossings, 0),
+  "same graph in a different order gives the same layout": async ({ fixture, pos }) => {
+    const g = fixture.build();
+    const shuffled = { nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() };
+    const again = await measureLayout(shuffled, fixture.options || {});
+    assert.deepEqual(again, pos);
+  },
+};
+
+// Checks specific to one fixture.
+const SPECIFIC = {
+  "tab-app": {
+    "tabs are columns in tab order": ({ pos }) => {
+      assert.ok(cx(pos.Home) < cx(pos.Messages) && cx(pos.Messages) < cx(pos.Profile));
+    },
+    "each tab's screens sit in its own column": ({ pos }) => {
+      const right = (ids) => Math.max(...ids.map((id) => pos[id].x + pos[id].w));
+      const left = (ids) => Math.min(...ids.map((id) => pos[id].x));
+      const home = ["Home", "Appointments", "Book", "Confirmed", "Past", "Prescriptions", "Order", "OrderReview", "OrderSent"];
+      const messages = ["Messages", "Inbox", "MessageDetail", "Reply"];
+      const profile = ["Profile", "Settings", "Notifications", "LinkedProfiles"];
+      assert.ok(right(home) < left(messages) && right(messages) < left(profile));
+    },
+  },
+  "sheet-flow": {
+    "an unreachable first step is not a start column": ({ m }) => assert.equal(m.startColumns, 1),
+  },
+  "hub-shortcut": {
+    "the flow is a straight line despite the shortcut": ({ m }) => assert.equal(m.spineStraightness, 1),
+  },
+  "back-links": {
+    "the flow is a straight line": ({ m }) => assert.equal(m.spineStraightness, 1),
+  },
+  "preview-host": {
+    "a preview host is not a start column": ({ m }) => assert.equal(m.startColumns, 1),
+  },
+  "tall-screenshot": {
+    "one long page doesn't stretch its row": ({ pos }) => {
+      const normal = pos.Short1.h;
+      const top = Math.min(...Object.values(pos).map((b) => b.y));
+      const bottom = Math.max(...Object.values(pos).map((b) => b.y + b.h));
+      // Three rows of normal cards plus generous gaps.
+      assert.ok(bottom - top < 3 * normal + 400, `canvas is ${bottom - top}px tall for ${normal}px cards`);
+    },
+  },
+  "static-sections": {
+    "each URL section is its own column": ({ pos }) => {
+      const section = (id) => id.split("/")[1];
+      const spans = {};
+      for (const [id, b] of Object.entries(pos)) {
+        const s = section(id);
+        spans[s] = spans[s] || [Infinity, -Infinity];
+        spans[s][0] = Math.min(spans[s][0], b.x);
+        spans[s][1] = Math.max(spans[s][1], b.x + b.w);
+      }
+      const list = Object.entries(spans).sort((a, b) => a[1][0] - b[1][0]);
+      for (let i = 1; i < list.length; i++) {
+        assert.ok(list[i - 1][1][1] <= list[i][1][0], `${list[i - 1][0]} and ${list[i][0]} columns overlap`);
+      }
+    },
+  },
+  "hub-branches": {
+    "branches sit below the hub": ({ pos }) => {
+      for (const id of ["A", "B", "C"]) assert.ok(cy(pos[id]) > cy(pos.Home), `${id} is not below Home`);
+    },
+  },
+  "scenario-visits": {
+    "screens on the same row follow visit order": ({ pos }) => {
+      assert.ok(cx(pos["/clinics"]) < cx(pos["/reports"]));
+    },
+  },
+};
+
+// Checks the current layout fails, with the reason. Key: "<fixture> / <check>".
+const KNOWN_GAPS = {
+  "tab-app / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "sheet-flow / forward links don't cross": "the unreachable first step becomes its own column beside the flow",
+  "sheet-flow / an unreachable first step is not a start column": "unreachable screens become start columns (plan Phase 3.8)",
+  "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "hub-shortcut / forward links point down": "rows are shortest-path distance, so the shortcut lifts the last step (plan Phase 3.1)",
+  "hub-shortcut / the flow is a straight line despite the shortcut": "rows are shortest-path distance (plan Phase 3.1)",
+  "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "web-chrome / forward links point down": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
+  "web-chrome / forward links don't cross": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
+  "web-chrome / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "tall-screenshot / one long page doesn't stretch its row": "row height comes from the tallest screenshot (plan Phase 3.4)",
+  "tall-screenshot / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "static-sections / each URL section is its own column": "static web maps have no section columns (plan Phase 3.9)",
+  "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "preview-host / a preview host is not a start column": "preview hosts become start columns (plan Phase 3.8)",
+  "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "hub-branches / forward links point down": "virtual owners sit on the hub's row (plan Phase 3.2)",
+  "hub-branches / branches sit below the hub": "virtual owners sit on the hub's row (plan Phase 3.2)",
+  "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",
+};
+
+for (const [name, fixture] of Object.entries(FIXTURES)) {
+  test(`layout: ${name}`, async (t) => {
+    const graph = fixture.build();
+    const pos = await measureLayout(graph, fixture.options || {});
+    const m = computeLayoutMetrics(graph, pos);
+    const ctx = { fixture, graph, pos, m };
+    const checks = { ...UNIVERSAL, ...(SPECIFIC[name] || {}) };
+    for (const [check, fn] of Object.entries(checks)) {
+      const todo = KNOWN_GAPS[`${name} / ${check}`];
+      await t.test(check, todo ? { todo } : {}, () => fn(ctx));
+    }
+  });
+}
+
+test("every known gap names a real check", () => {
+  for (const key of Object.keys(KNOWN_GAPS)) {
+    const [name, check] = key.split(" / ");
+    assert.ok(FIXTURES[name], `unknown fixture in "${key}"`);
+    assert.ok(check in UNIVERSAL || check in (SPECIFIC[name] || {}), `unknown check in "${key}"`);
+  }
+});

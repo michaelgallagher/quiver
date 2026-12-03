@@ -1,0 +1,603 @@
+{
+  "check-in-workflow.flow": {
+    "name": "check-in-workflow.flow",
+    "description": "Full check-in workflow Identity confirmation, medical history, imaging, completion",
+    "startUrl": "/clinics/wtrl7jud",
+    "enabled": true,
+    "tags": [
+      "clinic",
+      "check-in",
+      "workflow"
+    ],
+    "steps": [
+      {
+        "type": "use",
+        "fragment": "setup.clinician"
+      },
+      {
+        "type": "beginMap"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/wtrl7jud"
+      },
+      {
+        "type": "goto",
+        "url": "/clinics/wtrl7jud"
+      },
+      {
+        "type": "click",
+        "selector": "a:has-text('View appointment')"
+      },
+      {
+        "type": "waitForSelector",
+        "selector": "a:has-text('Start this appointment')"
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "a:has-text('Start this appointment')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Confirm identity')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "details#medical-history > summary"
+      },
+      {
+        "type": "wait",
+        "ms": 500
+      },
+      {
+        "type": "click",
+        "selector": "a:has-text('Breast cancer')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "checkByLabel",
+        "label": "Right breast"
+      },
+      {
+        "type": "check",
+        "selector": "#proceduresRightBreast"
+      },
+      {
+        "type": "check",
+        "selector": "#otherSurgeryRightBreast"
+      },
+      {
+        "type": "check",
+        "selector": "#treatmentRightBreast"
+      },
+      {
+        "type": "choose",
+        "label": "At an NHS hospital"
+      },
+      {
+        "type": "wait",
+        "ms": 500
+      },
+      {
+        "type": "fillIn",
+        "label": "Provide details",
+        "value": "Unknown"
+      },
+      {
+        "type": "click",
+        "selector": "button[value='save']"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "button.js-complete-all-sections"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "check",
+        "selector": "#imagingComplete"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Continue')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Complete screening and return to clinic')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "endMap"
+      }
+    ],
+    "scope": {
+      "includePrefixes": [
+        "/clinics"
+      ],
+      "excludePrefixes": [
+        "/prototype-admin",
+        "/api",
+        "/assets",
+        "/settings",
+        "/participants",
+        "/reading",
+        "/reports"
+      ]
+    },
+    "limits": {
+      "maxPages": 30,
+      "maxDepth": 15
+    }
+  },
+  "clinic-workflow.flow": {
+    "name": "clinic-workflow.flow",
+    "description": "Reception/clinic operational flow Appointments, events, check-in",
+    "startUrl": "/clinics",
+    "enabled": true,
+    "tags": [
+      "clinic",
+      "appointment",
+      "core"
+    ],
+    "steps": [
+      {
+        "type": "use",
+        "fragment": "setup.clinician"
+      },
+      {
+        "type": "beginMap"
+      },
+      {
+        "type": "visit",
+        "url": "/dashboard"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/today"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/upcoming"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/completed"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/all"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/wtrl7jud"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/wtrl7jud/checked-in"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/wtrl7jud/in-progress"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/wtrl7jud/complete"
+      },
+      {
+        "type": "visit",
+        "url": "/clinics/wtrl7jud/all"
+      },
+      {
+        "type": "visit",
+        "url": "/reports/wtrl7jud"
+      },
+      {
+        "type": "goto",
+        "url": "/clinics/wtrl7jud/all"
+      },
+      {
+        "type": "click",
+        "selector": "a:has-text('View appointment')"
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "a[href*='/participant']"
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "a[href*='/medical-information']"
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "a[href*='/appointment']"
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "endMap"
+      }
+    ],
+    "scope": {
+      "includePrefixes": [
+        "/dashboard",
+        "/clinics",
+        "/events",
+        "/reports"
+      ],
+      "excludePrefixes": [
+        "/prototype-admin",
+        "/api",
+        "/assets",
+        "/settings",
+        "/participants"
+      ]
+    },
+    "limits": {
+      "maxPages": 120,
+      "maxDepth": 12
+    }
+  },
+  "login-and-dashboard.flow": {
+    "name": "login-and-dashboard.flow",
+    "description": "Entry flow from start page through user selection to dashboard",
+    "startUrl": "/dashboard",
+    "enabled": true,
+    "tags": [
+      "entry",
+      "core"
+    ],
+    "steps": [
+      {
+        "type": "goto",
+        "url": "/"
+      },
+      {
+        "type": "beginMap"
+      },
+      {
+        "type": "click",
+        "selector": "a[href='/start']"
+      },
+      {
+        "type": "waitForUrl",
+        "url": "/start"
+      },
+      {
+        "type": "endMap"
+      }
+    ],
+    "scope": {
+      "includePrefixes": [
+        "/",
+        "/start",
+        "/cis2",
+        "/choose-user",
+        "/dashboard"
+      ],
+      "excludePrefixes": [
+        "/prototype-admin",
+        "/api",
+        "/assets"
+      ]
+    },
+    "limits": {
+      "maxPages": 20,
+      "maxDepth": 4
+    }
+  },
+  "participant-management.flow": {
+    "name": "participant-management.flow",
+    "description": "Participant lookup, details, medical history, and questionnaire flows",
+    "startUrl": "/participants",
+    "enabled": true,
+    "tags": [
+      "participant",
+      "core"
+    ],
+    "steps": [
+      {
+        "type": "use",
+        "fragment": "setup.admin"
+      },
+      {
+        "type": "beginMap"
+      },
+      {
+        "type": "endMap"
+      }
+    ],
+    "scope": {
+      "includePrefixes": [
+        "/dashboard",
+        "/participants"
+      ],
+      "excludePrefixes": [
+        "/prototype-admin",
+        "/api",
+        "/assets",
+        "/settings",
+        "/clinics",
+        "/reading",
+        "/reports"
+      ]
+    },
+    "limits": {
+      "maxPages": 80,
+      "maxDepth": 10
+    }
+  },
+  "reading-workflow.flow": {
+    "name": "reading-workflow.flow",
+    "description": "Image reading workflow Batch creation, mammogram review, opinions",
+    "startUrl": "/reading",
+    "enabled": true,
+    "tags": [
+      "reading",
+      "core"
+    ],
+    "steps": [
+      {
+        "type": "use",
+        "fragment": "setup.clinician"
+      },
+      {
+        "type": "beginMap"
+      },
+      {
+        "type": "visit",
+        "url": "/dashboard"
+      },
+      {
+        "type": "visit",
+        "url": "/reading"
+      },
+      {
+        "type": "click",
+        "selector": "a[href*='/create-batch']"
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Normal')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Technical recall')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "input[value='keep']"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Continue')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "check",
+        "selector": "input[value='RCC']"
+      },
+      {
+        "type": "wait",
+        "ms": 500
+      },
+      {
+        "type": "selectFrom",
+        "label": "Reason for recall",
+        "value": "Image obscured"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Continue')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": "button:has-text('Confirm and save')"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "click",
+        "selector": ".nhsuk-forward-link"
+      },
+      {
+        "type": "wait",
+        "ms": 1000
+      },
+      {
+        "type": "snapshot"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/create-custom-batch"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/clinics/mine"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/clinics/all"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/history/mine"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/history/all"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/priors"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/priors/not-requested"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/priors/requested"
+      },
+      {
+        "type": "visit",
+        "url": "/reading/priors/resolved"
+      },
+      {
+        "type": "endMap"
+      }
+    ],
+    "scope": {
+      "includePrefixes": [
+        "/dashboard",
+        "/reading"
+      ],
+      "excludePrefixes": [
+        "/prototype-admin",
+        "/api",
+        "/assets",
+        "/settings",
+        "/clinics",
+        "/participants",
+        "/reports"
+      ]
+    },
+    "limits": {
+      "maxPages": 80,
+      "maxDepth": 12
+    }
+  },
+  "reporting.flow": {
+    "name": "reporting.flow",
+    "description": "Reports and data exports",
+    "startUrl": "/reports",
+    "enabled": true,
+    "tags": [
+      "reporting",
+      "core"
+    ],
+    "steps": [
+      {
+        "type": "use",
+        "fragment": "setup.admin"
+      },
+      {
+        "type": "beginMap"
+      },
+      {
+        "type": "endMap"
+      }
+    ],
+    "scope": {
+      "includePrefixes": [
+        "/dashboard",
+        "/reports"
+      ],
+      "excludePrefixes": [
+        "/prototype-admin",
+        "/api",
+        "/assets",
+        "/settings",
+        "/clinics",
+        "/participants",
+        "/reading"
+      ]
+    },
+    "limits": {
+      "maxPages": 40,
+      "maxDepth": 8
+    }
+  }
+}

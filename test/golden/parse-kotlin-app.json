@@ -1,0 +1,66 @@
+{
+  "nodes": [
+    {
+      "id": "appointments",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "home"
+    },
+    {
+      "id": "appointments/book",
+      "type": "screen",
+      "layoutRank": 2,
+      "subgraphOwner": "home"
+    },
+    {
+      "id": "appointments/confirmed",
+      "type": "screen",
+      "layoutRank": 3,
+      "subgraphOwner": "home"
+    },
+    {
+      "id": "home",
+      "type": "screen",
+      "layoutRank": 0,
+      "subgraphOwner": "home",
+      "isStartNode": true,
+      "startOrder": 0
+    },
+    {
+      "id": "messages",
+      "type": "screen",
+      "layoutRank": 0,
+      "subgraphOwner": "messages",
+      "isStartNode": true,
+      "startOrder": 1
+    },
+    {
+      "id": "profile",
+      "type": "screen",
+      "layoutRank": 0,
+      "subgraphOwner": "profile",
+      "isStartNode": true,
+      "startOrder": 2
+    },
+    {
+      "id": "settings",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "profile"
+    }
+  ],
+  "edges": [
+    "appointments -> appointments/book [link]",
+    "appointments/book -> appointments/confirmed [link]",
+    "appointments/confirmed -> home [link]",
+    "home -> appointments [link]",
+    "home -> messages [link]",
+    "home -> messages [tab]",
+    "home -> profile [tab]",
+    "messages -> home [tab]",
+    "messages -> profile [tab]",
+    "profile -> home [tab]",
+    "profile -> messages [tab]",
+    "profile -> settings [link]"
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "nodes": [
+    {
+      "id": "AppointmentsView",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "BookAppointmentView",
+      "type": "screen",
+      "layoutRank": 2,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "BookingConfirmedView",
+      "type": "screen",
+      "layoutRank": 3,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "HomeView",
+      "type": "screen",
+      "layoutRank": 0,
+      "subgraphOwner": "HomeView",
+      "isStartNode": true,
+      "startOrder": 0
+    },
+    {
+      "id": "https://example.org/help",
+      "type": "external",
+      "layoutRank": 1,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "https://example.org/medicines",
+      "type": "web-view",
+      "layoutRank": 2,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "MessageDetailView",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "MessagesView"
+    },
+    {
+      "id": "MessagesView",
+      "type": "screen",
+      "layoutRank": 0,
+      "subgraphOwner": "MessagesView",
+      "isStartNode": true,
+      "startOrder": 1
+    },
+    {
+      "id": "OrderStepOneView",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "OrderStepThreeView",
+      "type": "screen",
+      "layoutRank": 3,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "OrderStepTwoView",
+      "type": "screen",
+      "layoutRank": 2,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "PastAppointmentsView",
+      "type": "screen",
+      "layoutRank": 2,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "PrescriptionsView",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "HomeView"
+    },
+    {
+      "id": "ProfileView",
+      "type": "screen",
+      "layoutRank": 0,
+      "subgraphOwner": "ProfileView",
+      "isStartNode": true,
+      "startOrder": 2
+    },
+    {
+      "id": "SettingsView",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "ProfileView"
+    }
+  ],
+  "edges": [
+    "AppointmentsView -> BookAppointmentView [link]",
+    "AppointmentsView -> PastAppointmentsView [link]",
+    "BookAppointmentView -> BookingConfirmedView [link]",
+    "BookingConfirmedView -> HomeView [link]",
+    "HomeView -> AppointmentsView [link]",
+    "HomeView -> MessagesView [tab]",
+    "HomeView -> OrderStepOneView [sheet]",
+    "HomeView -> PrescriptionsView [link]",
+    "HomeView -> ProfileView [tab]",
+    "HomeView -> https://example.org/help [safari]",
+    "MessagesView -> HomeView [tab]",
+    "MessagesView -> MessageDetailView [link]",
+    "MessagesView -> ProfileView [tab]",
+    "OrderStepOneView -> OrderStepTwoView [link]",
+    "OrderStepTwoView -> OrderStepThreeView [link]",
+    "PrescriptionsView -> OrderStepOneView [link]",
+    "PrescriptionsView -> https://example.org/medicines [web-view]",
+    "ProfileView -> HomeView [tab]",
+    "ProfileView -> MessagesView [tab]",
+    "ProfileView -> SettingsView [full-screen]"
+  ]
+}

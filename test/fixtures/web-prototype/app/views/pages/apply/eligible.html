@@ -1,0 +1,9 @@
+{% extends "layouts/main.html" %}
+{% block content %}
+<h1>Are you eligible?</h1>
+<form action="/pages/apply/eligible-answer" method="post">
+  <input type="radio" name="eligible" value="yes">
+  <input type="radio" name="eligible" value="no">
+  <button>Continue</button>
+</form>
+{% endblock %}

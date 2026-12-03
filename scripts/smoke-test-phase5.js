@@ -3,17 +3,12 @@
 // outline view. Greps over emitted index.html / styles.css / viewer.js so the
 // test is cheap and fast.
 //
-// Usage: node scripts/smoke-test-phase5.js [map-name]
+// Usage: node scripts/smoke-test-phase5.js [map-name-in-quiver-output]
 
-const fs = require("fs");
-const path = require("path");
+const { loadSmokeMap } = require("./lib/smoke-map");
 
-const mapName = process.argv[2] || "demonhsapp2";
-const rootOutputDir = path.join(__dirname, "..", "quiver-output");
-const mapDir = path.join(rootOutputDir, "maps", mapName);
-const html = fs.readFileSync(path.join(mapDir, "index.html"), "utf-8");
-const css = fs.readFileSync(path.join(rootOutputDir, "styles.css"), "utf-8");
-const js = fs.readFileSync(path.join(rootOutputDir, "viewer.js"), "utf-8");
+// With no argument, builds a fixture map with the current viewer code.
+const { html, css, js } = loadSmokeMap(process.argv[2]);
 
 let passed = 0;
 let failed = 0;

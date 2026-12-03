@@ -1,0 +1,8 @@
+{% extends "layouts/main.html" %}
+{% block content %}
+<h1>What is your name?</h1>
+<form action="/pages/apply/name" method="post">
+  <input name="name">
+  <button>Continue</button>
+</form>
+{% endblock %}

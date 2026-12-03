@@ -147,6 +147,45 @@ The maintainer regenerates maps for the local prototypes into a gitignored outpu
 
 **Done when:** `npm test` runs and passes, except the known layout failures marked `todo`. The layout report runs on any output directory, and baselines exist for the fixtures and the local maps.
 
+### Phase 1 progress (2026-12-03)
+
+**What landed:**
+
+- `npm test` runs `node --test "test/**/*.test.js"`: 124 tests, 95 passing, 29 marked `todo`, in about 2.5 seconds. `engines` is set to Node 20 or later.
+- Unit tests cover the flow parser and serializer, the URL normalisers, the recorders' line parsers, `layout-ranks`, `infer-subgraph-owners` and `upgrade-migrations`.
+- Golden tests run the parsers on small fixture prototypes in `test/fixtures/{swift-app,kotlin-app,web-prototype}`. The goldens are in `test/golden/`; re-run with `UPDATE_GOLDEN=1` after an intended change.
+- `src/layout/metrics.js` computes the Phase 1.2 metrics, and `scripts/lib/viewer-positions.js` measures the real viewer headless.
+- `scripts/layout-report.js` (`npm run layout-report -- <dir>`) supports `--json` and `--compare`.
+- There are 10 layout fixtures in `test/fixtures/graphs/index.js`. `test/layout.test.js` checks each one against the hand-drawn targets.
+- The smoke scripts build their own fixture map when no map name is given.
+- Local baselines are in `.cache/layout-baselines/`, which is gitignored and built from the existing local output dirs.
+
+**Known gaps (`todo` tests), which are the work list for later phases:**
+
+- **Layout (Phase 3):**
+  - layout changes with node and edge order (8 of 10 fixtures);
+  - shortest-path rows break flows that have shortcuts;
+  - virtual owners sit on the hub's row;
+  - unreachable screens and preview hosts become start columns;
+  - one tall screenshot stretches its row;
+  - static web maps have no section columns;
+  - header and footer links pull chrome pages into web journeys.
+- **Missing screens (Phase 4):**
+  - the Swift parser reads only the first `View` struct in each file;
+  - standard `NavigationLink("Title") { … }` and `NavigationLink(destination:)` forms aren't parsed;
+  - Kotlin `composable(Routes.x)` with a positional route isn't parsed, though the docs say it is;
+  - a parameterised Kotlin route reached through an interpolated `navigate()` is dropped;
+  - web POST-only handlers become phantom page nodes.
+- **URLs:**
+  - `crawler.canonicalizePath` and `graph-builder.normalizeUrlPath` disagree on random-looking id segments and query values;
+  - both treat a leading `//` as a host.
+- **Flow files:** `Wait` steps don't survive a serialize/parse round trip.
+
+**Still open:**
+
+- `scripts/smoke-test-phase4.js` fails two checks, because the toolbar "Node actions" button was removed in an earlier toolbar change. Either restore the button or drop the checks. `updateNodeActionsButton()` in the viewer still looks for the button.
+- No new local maps have been generated yet. The baselines come from maps built with older builder code, so regenerate them before Phase 3 comparisons.
+
 ## Phase 2: one layout module
 
 **Goal:** one tested place decides where nodes go.
