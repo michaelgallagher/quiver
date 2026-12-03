@@ -212,6 +212,7 @@ function renderMapShell({
         <button id="outline-toggle" type="button" onclick="toggleOutlineView()" aria-pressed="false">View as outline</button>
         <button type="button" onclick="fitToScreen()">Fit to screen</button>
         <button id="show-all-btn" type="button" onclick="showHiddenListPopover()" aria-haspopup="dialog" aria-expanded="false" style="display:none">Show hidden (0)</button>
+        <button id="node-actions-btn" type="button" onclick="openFocusedNodeMenu()" aria-haspopup="menu" aria-expanded="false" disabled title="Open actions for the focused node (Shift+F10)">Node actions</button>
         <button id="reset-positions-btn" type="button" onclick="resetPositions()">Reset positions</button>
         <button id="save-layout-btn" type="button" onclick="saveLayout()" style="display:none">Save layout</button>
       </div>
