@@ -46,7 +46,7 @@ test("unreachable roots become extra start columns marked as orphans", () => {
   assert.equal(n.preview.startOrder, 1);
 });
 
-test("rows follow the flow even when a shortcut points into it", { todo: "rows are shortest-path distance, so a shortcut pulls step 4 up to row 1 (plan Phase 3.1)" }, () => {
+test("rows follow the flow even when a shortcut points into it", () => {
   const g = graphFrom(["home>s1", "s1>s2", "s2>s3", "s3>s4", "home>s4"]);
   assignSubgraphLayout({ nodes: g.nodes, edges: g.edges, primaryStarts: [{ id: "home", order: 0 }], lateralEdgePairs: new Set() });
   assert.equal(byId(g).s4.layoutRank, 4);

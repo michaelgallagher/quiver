@@ -241,6 +241,25 @@ The upward links and spine figures got worse because the builders' shortest-path
 
 **Done when:** all layout fixtures pass without `todo`, the local real maps meet the targets or have a written exception, and the maintainer agrees the maps look hand-drawn.
 
+### Phase 3 progress
+
+**3.1 Rows follow the flow (2026-12-03).** `assignSubgraphLayout` in `src/layout-ranks.js` still uses breadth-first search to decide which column owns each screen. A screen's row is now the longest path from its column's start over forward links inside that column, so a shortcut no longer pulls a deep step up. Global navigation links don't shape rows or columns.
+
+The depth-first walk that decides which link in a cycle points back now matches `classifyEdges()` exactly: it starts from the start screens, visits children in id order, and ignores node and edge order. Before this, the builder and the metrics disagreed about many cycles.
+
+Saved maps keep the rows they were built with until they're rebuilt, so `scripts/layout-report.js` has a new `--rerank` option. It re-runs the row and column assignment on native column maps (scripts/lib/rerank.js). The before figures below are also re-ranked, with the previous `layout-ranks.js`, so they show the effect of this step alone.
+
+| Map (local, re-ranked) | Upward or flat links | Forward crossings | Mean parent offset | Spine | Area |
+|---|---|---|---|---|---|
+| iOS, 91 screens | 46 → 10 | 312 → 383 | 5.38 → 3.06 | 0.3 → 0.2 | 19.8M → 18.8M |
+| iOS demo, 85 screens | 31 → 12 | 113 → 142 | 3.15 → 2.79 | 0.385 | 20.6M → 18.6M |
+| Android, 73 screens | 51 → 6 | 161 → 360 | 3.41 → 2.85 | 0.5 | 11.8M → 19.4M |
+| Android demo, 73 screens | 69 → 5 | 154 → 284 | 3.20 → 1.48 | 0.5 → 0.333 | 15.6M → 15.2M |
+
+The upward and flat links that remain all run between columns. Crossings went up because columns are now deeper and each row is still centred, with no attempt to put children under their parents. Step 3.2 addresses that. On the Android demo, web footer pages (cookies, privacy, terms) now form a long chain at the bottom of a column, because each links to the next. Step 3.7 removes those links.
+
+Layout tests: three known gaps cleared (tab-app, hub-shortcut and web-chrome "forward links point down"), as well as the "rows follow the flow" rank test. 26 known gaps remain.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

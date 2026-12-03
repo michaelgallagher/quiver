@@ -94,15 +94,12 @@ const SPECIFIC = {
 
 // Checks the current layout fails, with the reason. Key: "<fixture> / <check>".
 const KNOWN_GAPS = {
-  "tab-app / forward links point down": "rows are shortest-path distance, so Appointments → Prescriptions is drawn flat (plan Phase 3.1)",
   "tab-app / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "sheet-flow / forward links don't cross": "the unreachable first step becomes its own column beside the flow",
   "sheet-flow / an unreachable first step is not a start column": "unreachable screens become start columns (plan Phase 3.8)",
   "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "hub-shortcut / forward links point down": "rows are shortest-path distance, so the shortcut lifts the last step (plan Phase 3.1)",
   "hub-shortcut / the flow is a straight line despite the shortcut": "rows are shortest-path distance (plan Phase 3.1)",
   "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "web-chrome / forward links point down": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
   "web-chrome / forward links don't cross": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
   "web-chrome / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "tall-screenshot / one long page doesn't stretch its row": "row height comes from the tallest screenshot (plan Phase 3.4)",

@@ -6,6 +6,7 @@
  * Usage:
  *   node scripts/layout-report.js <output-dir> [--only <name>]
  *                                 [--json <file>] [--compare <file>] [--viewer]
+ *                                 [--rerank]
  *
  *   <output-dir>      a Quiver output dir (contains maps/<name>/graph-data.json),
  *                     or a single map dir
@@ -15,16 +16,22 @@
  *   --viewer          measure the real viewer in headless Chromium instead of
  *                     calling src/layout directly (slower; same numbers unless
  *                     the viewer and the module have drifted apart)
+ *   --rerank          re-run the builders' row and column assignment
+ *                     (src/layout-ranks.js) on native column maps first, to
+ *                     preview a ranking change without rebuilding the maps
+ *                     (see scripts/lib/rerank.js). Re-ranked maps are marked *.
  *
- * Each map is laid out with the CURRENT code, so the numbers reflect this
- * checkout, not the code the map was originally built with. Saved positions
- * are ignored.
+ * Each map is laid out with the CURRENT layout code, so the numbers reflect
+ * this checkout, not the code the map was originally built with. Rows and
+ * columns come from graph-data.json, as the builders wrote them, unless
+ * --rerank is given. Saved positions are ignored.
  */
 const fs = require("fs");
 const path = require("path");
 const { measureLayout, closeBrowser } = require("./lib/viewer-positions");
 const { computeLayoutMetrics } = require("../src/layout/metrics");
 const { layoutPositions } = require("../src/layout/positions");
+const { rerankGraph } = require("./lib/rerank");
 
 // Metrics shown in the table, and which direction is better.
 const COLUMNS = [
@@ -40,13 +47,14 @@ const COLUMNS = [
 ];
 
 function parseArgs(argv) {
-  const args = { dir: null, only: null, json: null, compare: null, viewer: false };
+  const args = { dir: null, only: null, json: null, compare: null, viewer: false, rerank: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--only") args.only = argv[++i];
     else if (a === "--json") args.json = argv[++i];
     else if (a === "--compare") args.compare = argv[++i];
     else if (a === "--viewer") args.viewer = true;
+    else if (a === "--rerank") args.rerank = true;
     else if (a === "-h" || a === "--help") args.help = true;
     else if (!args.dir) args.dir = a;
   }
@@ -93,7 +101,7 @@ function formatDelta(key, now, before, better) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || !args.dir) {
-    console.log("Usage: node scripts/layout-report.js <output-dir> [--only <name>] [--json <file>] [--compare <file>] [--viewer]");
+    console.log("Usage: node scripts/layout-report.js <output-dir> [--only <name>] [--json <file>] [--compare <file>] [--viewer] [--rerank]");
     process.exit(args.help ? 0 : 1);
   }
 
@@ -108,8 +116,10 @@ async function main() {
   const results = {};
   try {
     for (const map of maps) {
-      const graph = readJson(path.join(map.dir, "graph-data.json"), null);
+      let graph = readJson(path.join(map.dir, "graph-data.json"), null);
       if (!graph) continue;
+      let reranked = false;
+      if (args.rerank) ({ graph, reranked } = rerankGraph(graph));
       const runtime = readJson(path.join(map.dir, "runtime.json"), {});
       const opts = {
         hasScreenshots: Boolean(runtime.hasScreenshots),
@@ -117,6 +127,7 @@ async function main() {
       };
       const positions = args.viewer ? await measureLayout(graph, opts) : layoutPositions(graph, opts);
       results[map.name] = computeLayoutMetrics(graph, positions);
+      if (reranked) results[map.name].reranked = true;
     }
   } finally {
     await closeBrowser();
@@ -125,7 +136,7 @@ async function main() {
   // Table.
   const header = ["map", ...COLUMNS.map(([, label]) => label)];
   const rows = Object.entries(results).map(([name, m]) => [
-    name,
+    m.reranked ? `${name} *` : name,
     ...COLUMNS.map(([key, , better]) => formatValue(key, m[key]) + formatDelta(key, m[key], previous[name] && previous[name][key], better)),
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
@@ -138,6 +149,7 @@ async function main() {
       "\ncross = crossings between forward links; offset = mean distance from primary parent (card widths);" +
       "\nspine = share of single-child chains drawn straight down. ✓ better / ✗ worse than --compare.",
   );
+  if (args.rerank) console.log("* rows and columns re-assigned with the current src/layout-ranks.js (--rerank).");
 
   if (args.json) {
     fs.writeFileSync(args.json, JSON.stringify({ generatedAt: new Date().toISOString(), maps: results }, null, 2) + "\n");

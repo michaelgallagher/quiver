@@ -55,19 +55,19 @@
     {
       "id": "OrderStepOneView",
       "type": "screen",
-      "layoutRank": 1,
+      "layoutRank": 2,
       "subgraphOwner": "HomeView"
     },
     {
       "id": "OrderStepThreeView",
       "type": "screen",
-      "layoutRank": 3,
+      "layoutRank": 4,
       "subgraphOwner": "HomeView"
     },
     {
       "id": "OrderStepTwoView",
       "type": "screen",
-      "layoutRank": 2,
+      "layoutRank": 3,
       "subgraphOwner": "HomeView"
     },
     {

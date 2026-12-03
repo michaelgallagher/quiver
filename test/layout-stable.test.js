@@ -48,7 +48,7 @@ test("stable: edges are redrawn between the fixed positions", () => {
 test("without stable, hiding a node closes the gap", () => {
   const g = FIXTURES["tab-app"].build();
   const all = xy(layout(g).nodes);
-  const r = xy(layout(g, { hiddenNodes: ["Appointments"] }).nodes);
+  const r = xy(layout(g, { hiddenNodes: ["Book"] }).nodes);
   assert.notDeepEqual(r, pick(all, Object.keys(r)));
 });
 

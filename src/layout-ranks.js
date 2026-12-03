@@ -2,11 +2,15 @@
  * Shared subgraph layout assignment.
  *
  * Assigns layoutRank, subgraphOwner, isStartNode, startOrder, and isOrphanRoot
- * to each node via per-owner multi-source BFS.
+ * to each node.
  *
  * Model: each primary start node is the root of its own column. Every other
- * node is claimed by the nearest start (FIFO ties → lower startOrder wins).
- * layoutRank is the BFS distance from the owning start (0 for starts).
+ * node is claimed by the nearest start, found by multi-source BFS (FIFO ties →
+ * lower startOrder wins). layoutRank is the LONGEST path from the owning start
+ * over forward links inside the column (0 for starts), so a linear flow stays
+ * linear even when a shortcut points into it. Back edges (links that close a
+ * cycle, found by a DFS that starts from the start nodes) and links between
+ * columns don't shape rows.
  * Orphan roots (zero-in-degree nodes unreachable from any primary start)
  * each get their own column to the right of the primary columns.
  *
@@ -21,14 +25,18 @@ function assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs })
   const nodeIds = new Set(nodes.map((n) => n.id));
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
-  // Build forward adjacency, excluding lateral pairs and back-edges.
+  // Build forward adjacency, excluding lateral pairs, global navigation and
+  // back-edges.
   const rankEdges = edges.filter(
     (e) =>
       nodeIds.has(e.source) &&
       nodeIds.has(e.target) &&
+      e.type !== "nav" &&
+      !e.isGlobalNav &&
       !lateralEdgePairs.has(`${e.source}|${e.target}`)
   );
-  const backEdgeKeys = findBackEdges(rankEdges, nodeIds);
+  const orderedStarts = primaryStarts.slice().sort((a, b) => a.order - b.order);
+  const backEdgeKeys = findBackEdges(rankEdges, nodeIds, orderedStarts.map((s) => s.id));
 
   const children = new Map();
   const inDegree = new Map();
@@ -70,11 +78,8 @@ function assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs })
   }
 
   // Seed primary starts in order so ties go to the earlier start.
-  if (primaryStarts.length > 0) {
-    primaryStarts
-      .slice()
-      .sort((a, b) => a.order - b.order)
-      .forEach((s) => seedStart(s.id, s.order, false));
+  if (orderedStarts.length > 0) {
+    orderedStarts.forEach((s) => seedStart(s.id, s.order, false));
     runBfs();
   } else {
     // No primary starts provided — fall back to all zero-in-degree nodes.
@@ -101,6 +106,43 @@ function assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs })
   }
   runBfs();
 
+  // Rows: longest path from the column's start over in-column forward links.
+  // The forward links form a DAG (back edges are gone), so a topological pass
+  // gives each node one more than its deepest in-column parent.
+  const isStart = new Set(startList.map((s) => s.id));
+  const colChildren = new Map();
+  const colInDegree = new Map();
+  for (const id of nodeIds) {
+    colChildren.set(id, []);
+    colInDegree.set(id, 0);
+  }
+  for (const [u, kids] of children) {
+    for (const v of kids) {
+      if (isStart.has(v) || ownerOf.get(u) !== ownerOf.get(v)) continue;
+      colChildren.get(u).push(v);
+      colInDegree.set(v, colInDegree.get(v) + 1);
+    }
+  }
+  const depth = new Map();
+  const ready = [];
+  for (const id of nodeIds) {
+    if (colInDegree.get(id) === 0) {
+      depth.set(id, 0);
+      ready.push(id);
+    }
+  }
+  for (let i = 0; i < ready.length; i++) {
+    const u = ready[i];
+    for (const v of colChildren.get(u)) {
+      depth.set(v, Math.max(depth.get(v) || 0, depth.get(u) + 1));
+      colInDegree.set(v, colInDegree.get(v) - 1);
+      if (colInDegree.get(v) === 0) ready.push(v);
+    }
+  }
+  for (const id of rankOf.keys()) {
+    if (depth.has(id)) rankOf.set(id, depth.get(id));
+  }
+
   // Apply outputs to nodes.
   for (const [id, rank] of rankOf) {
     const node = nodeById.get(id);
@@ -118,35 +160,59 @@ function assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs })
 }
 
 /**
- * Use DFS to find back-edges in a directed graph (edges that form cycles).
+ * Find back-edges (edges that close a cycle) with a depth-first walk.
+ *
+ * The walk matches classifyEdges() in src/layout/index.js, so the builders
+ * and the layout agree on which link in a cycle points back: it starts from
+ * `roots` (the start nodes, in column order), then nodes with no incoming
+ * links, then every other node, sorted by id, and visits children in id
+ * order. Edges into a root aren't walked: a link to a start never shapes rows.
+ * The result doesn't depend on node or edge order.
  * Returns a Set of "source|target" keys for back-edges.
  */
-function findBackEdges(edges, nodeIds) {
+function findBackEdges(edges, nodeIds, roots = []) {
+  const rootSet = new Set(roots);
   const adj = new Map();
-  for (const id of nodeIds) adj.set(id, []);
+  for (const id of nodeIds) adj.set(id, new Set());
   for (const e of edges) {
-    if (adj.has(e.source)) adj.get(e.source).push(e.target);
+    if (adj.has(e.source) && adj.has(e.target) && e.source !== e.target && !rootSet.has(e.target)) {
+      adj.get(e.source).add(e.target);
+    }
   }
+  const sortedAdj = new Map([...adj].map(([id, kids]) => [id, [...kids].sort()]));
+
+  const inDegree = new Map([...nodeIds].map((id) => [id, 0]));
+  for (const kids of sortedAdj.values()) for (const v of kids) inDegree.set(v, inDegree.get(v) + 1);
+  const sortedIds = [...nodeIds].sort();
+  const order = [...new Set([...roots, ...sortedIds.filter((id) => inDegree.get(id) === 0), ...sortedIds])];
 
   const WHITE = 0, GRAY = 1, BLACK = 2;
   const color = new Map();
   for (const id of nodeIds) color.set(id, WHITE);
   const backEdges = new Set();
 
-  function dfs(u) {
-    color.set(u, GRAY);
-    for (const v of (adj.get(u) || [])) {
+  // Iterative so deep graphs can't overflow the stack.
+  for (const root of order) {
+    if (color.get(root) !== WHITE) continue;
+    const stack = [[root, 0]];
+    color.set(root, GRAY);
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      const u = top[0];
+      const kids = sortedAdj.get(u);
+      if (top[1] >= kids.length) {
+        color.set(u, BLACK);
+        stack.pop();
+        continue;
+      }
+      const v = kids[top[1]++];
       if (color.get(v) === GRAY) {
         backEdges.add(`${u}|${v}`);
       } else if (color.get(v) === WHITE) {
-        dfs(v);
+        color.set(v, GRAY);
+        stack.push([v, 0]);
       }
     }
-    color.set(u, BLACK);
-  }
-
-  for (const id of nodeIds) {
-    if (color.get(id) === WHITE) dfs(id);
   }
 
   return backEdges;
