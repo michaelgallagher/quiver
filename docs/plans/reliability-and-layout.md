@@ -1,0 +1,237 @@
+# Reliability, layout and capture speed
+
+> **Status: planned, not started (written 2026-12-03).** This is the main workstream after the native recorder merged into `main`. It supersedes [`layout-overlap-fixes.md`](layout-overlap-fixes.md), which becomes part of Phase 3. It also brings in several items from [`future-ideas.md`](future-ideas.md): automated tests, Reingold-Tilford tree layout, parallel Simulator instances, and iOS orphaned nodes.
+>
+> This doc is self-contained. Work through the phases in order: each one relies on the safety net built in Phase 1.
+
+## Why this workstream
+
+Quiver has always been a little flaky. Changes to layout or capture have often broken something else, because nothing catches regressions: `npm test` runs zero tests, and the two smoke scripts only pass against one particular map on one machine. The complaints fall into three groups:
+
+1. **Strange layouts.** Maps don't look like something a person would lay out by hand.
+2. **Missing screens.** Screens are left out of the map, or appear without a screenshot.
+3. **Slow native capture** on iOS and Android.
+
+The goal is maps that look like what a person would draw by hand, and a code base where improving one map can't quietly make another worse.
+
+## What a hand-drawn map looks like
+
+These are the targets the layout work aims at. Phase 1 turns them into measurable checks.
+
+- **Each section is a column.** Tabs, or top-level areas of a web prototype, each get their own column, in a sensible order.
+- **The main path is a straight vertical line.** A linear flow (step 1 → 2 → 3 → 4) runs straight down. Branches go off to the side.
+- **Children sit under their parent.** A screen is placed below the screen that leads to it, not wherever space happens to be free on that row.
+- **Shortcuts don't pull screens out of the flow.** If a screen is the 5th step of a flow and is also linked from home, it still sits 5th in the flow.
+- **Only journey links are drawn.** Header links, footer links (Privacy, Cookies, Terms), tab bars and back links are not drawn by default.
+- **Cards are a uniform size.** One very tall screenshot of a scrolling page doesn't stretch the whole row.
+- **Lines don't cross behind screens.**
+- **Unreachable or development-only screens sit apart from the map,** not as extra start columns.
+- **The same graph always gives the same layout.**
+
+## What's wrong today (findings from the 2026-12-02 review)
+
+### Layout
+
+**Node positions are worked out in two places that disagree.**
+
+- **Map builders.** `src/layout-ranks.js` `assignSubgraphLayout()` gives each node a `layoutRank` (row) and a `subgraphOwner` (column). Before that, it drops tab-sibling links and links that loop back.
+- **Viewer.** `layoutGraph()` in `src/build-viewer.js` (around lines 1717–2172) picks a placement strategy based on what the data contains:
+  - plain dagre when there are no ranks;
+  - a grid built from the ranks and owners, or dagre's X positions on rank rows when there are ranks but no owners;
+  - when there is more than one start node, a second column-assignment pass, then a fresh dagre run for each column.
+- **The second pass overwrites the grid.** It runs after the grid and recomputes columns itself. It includes back links and tab links, uses different tie-breaking rules, and then lets dagre pick rows again, ignoring `layoutRank`.
+  - Every native map has more than one start node, because each tab and each unreachable screen counts as one. So on native maps the builder's rows and columns are always discarded.
+  - Nodes that the second pass doesn't assign to a column keep their grid position and can collide.
+- **Measured on existing maps** (headless viewer, comparing rendered positions with `layoutRank` and `subgraphOwner`):
+
+  | Map shape | Column and row groups split across rows | Forward edges drawn upward or flat |
+  |---|---|---|
+  | iOS tab app, 91 nodes | 4 of 24 | 4 of 83 |
+  | Android bottom-nav app, 73 nodes | 5 of 25 | 9 of 76 |
+  | Web scenario maps, and the single-column Android recording | 0 | 0 |
+
+**Other causes of the hand-drawn gap:**
+
+- **Shortest-path rows.** `assignSubgraphLayout` sets a node's row from the shortest route to it, so any shortcut pulls a deep screen up near the top.
+- **No ordering within a row.** Nodes are sorted by `visitOrder ?? 999`. Native graphs have no visit order, so nodes appear in the order they were added and aren't placed under their parents. One Android row has about 18 sibling web pages in a single line.
+- **Row height comes from the tallest node.** Full-length screenshots of scrolling pages leave large empty bands.
+- **Every edge is a straight border-to-border line** (`computeStraightEdge`), including back, lateral and global edges.
+- **Web jump-off pages bring in their link structure.** One iOS map stores 1,045 edges for 91 nodes, and 885 of them point to pages that aren't in the map. Header and footer links are only filtered out when chrome-stripping is on (`src/web-jumpoff-crawler.js` around line 409).
+- **Unreachable screens become start columns.** These include SwiftUI preview hosts, a generic `WebView` wrapper, and the first step of a flow whose sheet opens at step 2.
+- **The layout reflows when filters change.** It is recomputed after search, hub filter, provenance filter, the global-nav toggle and hiding nodes, so the map rearranges itself as you explore it.
+
+### Missing screens
+
+- **iOS.** On a typical tab app, 16 of 51 native screens have no screenshot. Most are steps of a `NavigationLink` chain inside a sheet, which the launch-args path can't drive (see [`deep-flow-capture.md`](deep-flow-capture.md)). The rest are dead or preview-only views.
+- **Web static mode.** On a large prototype, 54 of 246 pages have no screenshot and no recorded reason. `captureStatus` is only set on iOS (`src/swift-spike-runner.js:179`).
+- **No coverage summary anywhere.** Nothing reports how many screens were found, how many were captured, and why the rest weren't.
+
+### Native capture speed
+
+- **iOS captures one route at a time** (`src/swift-spike-runner.js` around line 113). For each route it closes the app, relaunches it, waits a fixed `settleMs = 1500`, then takes a screenshot. Every route pays the cost of a cold launch plus 1.5 seconds.
+- **Android is already better.** One instrumentation run captures every route in-process. But it still waits a fixed `Thread.sleep(500)` per screen (`src/android-test-generator.js`), and the Gradle build dominates the total time.
+- **Both platforms edit the user's source files, build, then restore them.** Each run therefore dirties and restores sources, which defeats incremental builds and touches the user's working tree.
+- **Every run captures every screen again,** even when nothing has changed. The web jump-off cache (`src/web-jumpoff-cache.js`) shows how caching could work.
+
+## Ground rules for every phase
+
+- **Check before and after.** Run the layout report (Phase 1) before and after any layout or capture change, and include the comparison in the change description. A change that makes a fixture metric worse needs a written reason.
+- **No prototype names or paths in the repo.** Fixtures are synthetic or anonymised graphs. Real prototypes are used locally through a gitignored output directory, and described generically ("a large static web prototype", "an iOS tab app").
+- **Layout must be a pure function.** It takes a graph and options, returns positions, and doesn't depend on the DOM, randomness or insertion order. Sort by stable keys everywhere.
+- **Small steps.** Each phase is split into independently mergeable steps.
+
+## Phase 1: safety net
+
+**Goal:** make regressions visible before changing anything else.
+
+### 1.1 Test runner
+
+- Add a `test/` directory and change the `package.json` test script to `node --test test/`. Add `"engines": { "node": ">=20" }`.
+- Unit tests for the pure modules:
+  - `flow-parser` and `flow-serializer` round-trip;
+  - `route-parser`;
+  - `template-parser`, against small Nunjucks snippets;
+  - `crawler.canonicalizePath` and `graph-builder.normalizeUrlPath`, documenting where they differ, and consolidating them if they should not;
+  - `layout-ranks`;
+  - `infer-subgraph-owners`;
+  - `upgrade-migrations`;
+  - the recorders' `parseNavLine` and `writeFlowFile`.
+- **Parser golden tests.** Put small Swift and Kotlin snippets in `test/fixtures/swift/` and `test/fixtures/kotlin/`, each covering one navigation pattern the parsers support. Today these are listed in [`../ios-support.md`](../ios-support.md) and [`../android-support.md`](../android-support.md). Assert on the parsed views and screens. These catch regressions in the regex parsers when new patterns are added.
+
+### 1.2 Layout metrics
+
+Add `src/layout/metrics.js`, a pure function that takes `(graph, positions)` and returns:
+
+| Metric | Hand-drawn target |
+|---|---|
+| `overlaps` — pairs of overlapping node boxes | 0 |
+| `upwardForwardEdges` — forward edges whose target is drawn at or above the source | 0 |
+| `splitRankGroups` — (column, row) groups drawn on more than one row | 0 |
+| `forwardCrossings` — crossings between forward edges | as low as possible |
+| `parentOffset` — mean horizontal distance between a node and its primary parent | low |
+| `spineStraightness` — share of single-child chains drawn in one vertical line | close to 1 |
+| `edgeLength` — total forward-edge length | low |
+| `canvasArea`, `aspectRatio` | compact |
+| `startColumns`, `renderedNodes` | as expected for the fixture |
+
+### 1.3 Layout report script
+
+Add `scripts/layout-report.js <output-dir> [--json]`. It loads each map under `<output-dir>/maps/`, gets positions, computes the metrics, and prints a table. With `--compare <previous.json>` it shows the change against a previous run.
+
+- **Until Phase 2 lands,** positions come from the real viewer in headless Playwright, reading the `transform` of each `g[data-node-id]`. This is how the 2026-12-02 numbers above were measured. It gives a baseline for current behaviour.
+- **After Phase 2,** it calls the layout module directly in Node.
+
+### 1.4 Fixture graphs
+
+Hand-build anonymised graphs in `test/fixtures/graphs/`, one per shape that has caused trouble:
+
+- tab app with three columns;
+- linear flow inside a sheet that opens at step 2;
+- hub with shortcuts into deep flow steps;
+- linear flow with back links;
+- web jump-off page with header and footer links and many unvisited targets;
+- very tall screenshot next to normal ones;
+- static web map with no start node, grouped by URL section;
+- graph with an unreachable preview host;
+- scenario map with `visitOrder`.
+
+`test/layout.test.js` lays out each fixture and asserts the targets from the table above, for example `upwardForwardEdges === 0`, `overlaps === 0`, and the linear-flow fixture drawn as one vertical line. The first tests will record failures against today's layout. Mark these as known failures (`todo`) so Phase 3 has a list to clear.
+
+### 1.5 Fix the smoke scripts
+
+Change `scripts/smoke-test-phase4.js` and `phase5.js` to build a fixture map into a temporary directory, instead of reading a map that only exists locally.
+
+### 1.6 Local real-map baseline
+
+The maintainer regenerates maps for the local prototypes into a gitignored output directory, then runs `scripts/layout-report.js` and keeps the JSON outside the repo. Phase 3 changes are checked against these baselines as well as the fixtures.
+
+**Done when:** `npm test` runs and passes, except the known layout failures marked `todo`. The layout report runs on any output directory, and baselines exist for the fixtures and the local maps.
+
+## Phase 2: one layout module
+
+**Goal:** one tested place decides where nodes go.
+
+- Create `src/layout/index.js` as a pure UMD-style module: CommonJS for Node, and `window.QuiverLayout` in the browser. Its signature is `layout(graph, options) → { nodes: {id: {x, y, w, h}}, edges: [{source, target, points, class}] }`.
+- Move the current `layoutGraph()` behaviour into it unchanged first, so the layout report shows identical numbers. Then delete the second column-assignment and per-column dagre pass, so `layoutRank` and `subgraphOwner` from the builders are honoured. Expect the native metrics to improve here: `splitRankGroups` and `upwardForwardEdges` should reach 0.
+- **Edge classification moves into one Node-side step,** `src/layout/classify-edges.js`. It tags each edge as `forward`, `back`, `lateral` (tab sibling), `global` (header, footer, tab bar, home), or `cross-column`. Only `forward` edges shape the layout. Both the builders and the viewer use the tags, instead of each re-deriving them.
+- **The viewer only renders.** `build-viewer.js` copies `src/layout/*.js` into the output next to `viewer.js`, in the same way dagre is vendored. `upgrade` copies it too. This is the first step of moving the viewer's code out of template strings (Phase 6).
+- **Decision: stable layout.** Lay the map out once from the full graph. Search, filters and hiding then dim or hide nodes without moving the others. An optional "compact" action can re-run layout on the visible subset. This is the recommended default. Confirm it with the maintainer before building it.
+
+**Done when:** the viewer and the tests use the same module, the old branches are gone, and the layout report shows no regressions on web maps and the expected improvements on native maps.
+
+## Phase 3: hand-drawn layout
+
+**Goal:** clear the `todo` layout tests and move the real-map metrics towards the targets. Land each step separately, with a before-and-after report.
+
+1. **Rows follow the flow.** Replace shortest-path rows with the longest path over `forward` edges, within each column, after back edges are removed. A linear flow stays linear even when a shortcut points into it. Keep `visitOrder` as the tiebreak for scenario maps.
+2. **Tree placement under a primary parent.** Pick each node's primary parent: the forward parent with the lowest row, then the lowest `visitOrder` or source order. Lay each column out as a tidy tree over primary-parent edges, using Reingold-Tilford-style subtree widths. The first child continues the spine straight down and other children branch to the right. Any other parents still get drawn edges.
+3. **Long sibling lists wrap.** When a parent has more than N leaf children (for example, 6), stack them in a compact grid under the parent instead of one long row.
+4. **Uniform cards.** Make card height fixed per map. Crop the screenshot in the card to the device viewport, showing the top of the page, and show the full-length image in the side panel. This removes the tall-row bands and most remaining overlap.
+5. **Spacing.** Use the spacing from `layout-overlap-fixes.md` Layer 1: wider node and row gaps when screenshots are shown.
+6. **Edge routing and visibility.**
+   - Draw `forward` edges as elbow (orthogonal) lines in the gaps between cards.
+   - Hide `back`, `global` and `cross-column` edges by default. Show them when a node is focused or hovered, and through the existing toggles.
+7. **Web pages stop bringing in their link structure.** Always drop links inside page chrome when building edges, whether or not screenshots strip the chrome. Drop edges whose target isn't a node when writing `graph-data.json`.
+8. **Unreachable screens go to a shelf.** Detect SwiftUI preview hosts and `#Preview` or `PreviewProvider` wrappers and leave them out. Put other unreachable nodes in a labelled "Not reachable from a start screen" area after the columns, instead of making them start columns. This replaces "iOS: orphaned nodes" in `future-ideas.md`.
+9. **Static web columns.** When a web map has no start or tab structure, use the first URL path segment as the column, with the most-linked page of each section as its start. This replaces "Virtual subgraph-owner inference for web static maps".
+10. **Determinism test.** Lay out each fixture twice, with its node and edge arrays shuffled, and assert identical positions.
+
+**Done when:** all layout fixtures pass without `todo`, the local real maps meet the targets or have a written exception, and the maintainer agrees the maps look hand-drawn.
+
+## Phase 4: find and explain missing screens
+
+1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.
+2. **Coverage summary.** At the end of a run, print found, captured and not-captured counts grouped by reason. Write them to `meta.json`, and show them in the viewer header with a link to a list of uncaptured screens.
+3. **Investigate the web gap.** Use the summary on the large static web prototype to group its uncaptured pages by reason, then fix the biggest group. Likely causes are pages that need form state or seed data, and POST-only routes.
+4. **iOS deep-flow capture.** Implement [`deep-flow-capture.md`](deep-flow-capture.md) to capture `NavigationLink` chains inside sheets and covers.
+5. **Android.** Report parameterised routes whose seed ID couldn't be resolved, using the same `captureReason`.
+
+**Done when:** every map reports coverage, no screen is missing without a reason, and the iOS sheet flows are captured.
+
+## Phase 5: faster native capture
+
+Measure first. `src/phase-timer.js` already times each phase. Write those timings into `meta.json` and record a baseline for the local iOS and Android prototypes, from both cold and warm starts.
+
+1. **Readiness signal instead of fixed waits.**
+   - iOS: the injected route dispatcher logs `QUIVER_READY|<route>` from the destination's `onAppear`. The host waits for it, using the log stream that `src/ios-recorder.js` already uses, with a timeout fallback.
+   - Android: replace `Thread.sleep(500)` with `waitForIdle()` and the Compose `mainClock`.
+2. **iOS: one launch for all routes.** Pass the whole route list at launch. The injected code works through it: reset the navigation path, push the route, wait for appearance, signal ready, and the host takes the screenshot. This removes a cold launch per route, and is expected to be the biggest iOS win.
+3. **Build from a separate copy of the project.** Copy the prototype into `.cache/quiver/build/<project-hash>/`, excluding build output, and inject the hooks there. Keep that copy between runs.
+   - Builds stay incremental, and the user's working tree is never touched, so there's no restore step to fail.
+   - Watch for relative Swift package paths, `local.properties`, and signing settings.
+   - Applies to both platforms and to both recorders.
+4. **Screenshot cache.** Key on: hash of the screen's source files, injected-harness version, device model, OS version and route. On a hit, reuse the stored screenshot. Base it on `src/web-jumpoff-cache.js`.
+5. **Gradle flags.** Pass `--build-cache` and, where the project allows it, `--configuration-cache`. Skip `assemble` when the build copy's inputs haven't changed.
+6. **(Optional) parallel iOS simulators.** Shard routes across cloned simulators (`simctl clone`). Only do this if step 2 leaves iOS meaningfully slower than Android.
+
+**Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
+
+## Phase 6: clean-up from the code review
+
+These were found in the 2026-12-02 review. Do them when they're nearby, or at the end.
+
+- **Move the viewer's CSS and JS out of template strings.** Put them in `src/viewer/*.css` and `src/viewer/*.js`, copied at build time. `build-viewer.js` is 4,095 lines today, and Phase 2 starts this.
+- **Merge the duplicated helpers:**
+  - `writeFlowFile`, `pngDimensions`, `parseNavLine`, `awaitFinish` and `sleep` in both recorders go into `src/recorder-common.js`;
+  - `findXcodeProject` and `findDeveloperDir` in `swift-crawler.js` and `swift-spike-runner.js` go into `src/ios-host.js`.
+- **Decide the future of the XCUITest path.** `swift-crawler.js` and `xctest-generator.js` are the fallback when `NavigationStack(path:)` isn't detected. Either cover that case in the fast path and delete them, or add a fixture test that keeps them working. Rename `swift-spike-runner.js` to reflect that it's the main iOS capture path.
+- **Verify the iOS recorder on the Simulator.** Follow the "Resume here" step in [`native-recorder.md`](native-recorder.md).
+- **Replace fixed waits in the web scenario runner.** About 10 `waitForTimeout(3000)` calls in `src/scenario-runner.js` should wait for page load, network idle, or the DOM to settle.
+- **Android multi-device handling.** `kotlin-crawler.js` runs `adb wait-for-device` and `getprop` without `-s`, and `execSync("sleep 2")` blocks.
+- **Windows browser opening.** `openInBrowser` needs `start "" "<path>"` on Windows.
+- **Server writes.** Bind to localhost by default, or require a token for `PUT` requests when deployed.
+- **Housekeeping:**
+  - delete `tmp-check.js`;
+  - delete `docs/plans/layout-subgraph-ownership.md`, which is a stale duplicate of the archived version;
+  - remove the leftover `flow-map-output/` folder name from `.gitignore` and docs once nothing uses it;
+  - update stale paths in `.claude/settings.local.json`;
+  - prune merged branches;
+  - add a minimal CI workflow that runs `npm test`;
+  - update the dependencies that are behind (Playwright 1.58 → 1.65 first).
+
+## Decisions to confirm with the maintainer
+
+1. **Stable layout** (Phase 2). Filters and hiding don't reflow the map. Recommended.
+2. **Hide secondary edges by default** (Phase 3.6). Back, global and cross-column edges show on focus, hover or toggle. Recommended.
+3. **Cropped card screenshots** (Phase 3.4). The full-length screenshot moves to the side panel. Recommended.
+4. **Shelve unreachable screens** (Phase 3.8), and drop preview hosts from the map entirely.
