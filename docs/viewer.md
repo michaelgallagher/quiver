@@ -65,7 +65,7 @@ Layout lives in [`src/layout/index.js`](../src/layout/index.js). The viewer load
 
 When the tool detects subgraph owners (e.g. Android bottom-nav tabs, iOS `TabView` tabs, hub-shaped graphs, or web jump-off subgraphs propagated from a native handoff), the layout is **column-packed**: each detected tab/section gets its own column, ranks flow top-to-bottom within each column, and columns sit left-to-right in `startOrder`. This keeps each tab's content visually grouped. The rows and columns are exactly the ones the map builders assigned: a screen's row is the longest path to it from its column's start, so a shortcut doesn't pull a deep step up.
 
-Within a column, screens are laid out as a tree. Each screen hangs under one parent on the row above it. The first child continues straight down, so a linear flow is a straight line, and later children branch to the right in source order. Other links into a screen are still drawn.
+Within a column, screens are laid out as a tree. Each screen hangs under one parent on the row above it. The first child continues straight down, so a linear flow is a straight line, and later children branch to the right in source order. Other links into a screen are still drawn. When a screen has more than six children that lead nowhere further (leaf screens), they wrap into a grid beneath it, about as many columns as rows, instead of one long row.
 
 ### With ranks but no owners — Dagre tree shape on rank rows
 

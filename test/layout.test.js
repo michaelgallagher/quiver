@@ -98,6 +98,24 @@ const SPECIFIC = {
       for (const id of ["A", "B", "C"]) assert.ok(cy(pos[id]) > cy(pos.Home), `${id} is not below Home`);
     },
   },
+  "long-list": {
+    "a long list of leaf screens wraps into a grid under its parent": ({ pos }) => {
+      const items = Object.keys(pos).filter((id) => id.startsWith("Item"));
+      const columns = new Set(items.map((id) => cx(pos[id])));
+      const rows = new Set(items.map((id) => cy(pos[id])));
+      assert.ok(columns.size <= 4, `${columns.size} columns`);
+      assert.ok(rows.size >= 3, `${rows.size} rows`);
+      for (const id of items) assert.ok(cy(pos[id]) > cy(pos.Services), `${id} is not below Services`);
+      // The grid starts under its parent, in list order.
+      assert.equal(cx(pos.Item01), cx(pos.Services));
+      assert.ok(cx(pos.Item01) < cx(pos.Item02) && cy(pos.Item01) < cy(pos[items[items.length - 1]]));
+    },
+    "a child with its own flow sits beside the grid, not under it": ({ pos }) => {
+      const gridRight = Math.max(...Object.keys(pos).filter((id) => id.startsWith("Item")).map((id) => pos[id].x + pos[id].w));
+      assert.ok(pos.Apply.x > gridRight);
+      assert.equal(cx(pos.ApplyCheck), cx(pos.Apply));
+    },
+  },
   "scenario-visits": {
     "screens on the same row follow visit order": ({ pos }) => {
       assert.ok(cx(pos["/clinics"]) < cx(pos["/reports"]));
@@ -121,6 +139,7 @@ const KNOWN_GAPS = {
   "preview-host / a preview host is not a start column": "preview hosts become start columns (plan Phase 3.8)",
   "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",
+  "long-list / same graph in a different order gives the same layout": "layout depends on node and edge order",
 };
 
 for (const [name, fixture] of Object.entries(FIXTURES)) {

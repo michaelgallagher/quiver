@@ -411,32 +411,27 @@
       const HORIZ_GAP = 15;
       const MARGIN_X = 30;
 
-      // Bucket nodes by rank, sorted by visit order within each rank
-      const rankBuckets = {};
-      Object.keys(layoutNodes).forEach(id => {
-        const r = nodeRank[id];
-        if (r === undefined) return;
-        if (!rankBuckets[r]) rankBuckets[r] = [];
-        rankBuckets[r].push(id);
-      });
-
-      const sortedRanks = Object.keys(rankBuckets).map(Number).sort((a, b) => a - b);
-      sortedRanks.forEach(rank => {
-        rankBuckets[rank].sort((a, b) => (nodeVisitOrder[a] ?? 999) - (nodeVisitOrder[b] ?? 999));
-      });
-
-      // Compute Y positions: stack ranks top-to-bottom
-      let currentTop = 30;
-      const rankY = {};
-      sortedRanks.forEach(rank => {
-        const ids = rankBuckets[rank];
-        const maxH = Math.max(...ids.map(id => layoutNodes[id].height));
-        rankY[rank] = currentTop;
-        ids.forEach(id => {
-          layoutNodes[id].y = currentTop + layoutNodes[id].height / 2;
+      // Compute Y positions: stack ranks top-to-bottom. `rowOf` gives each
+      // node's display row; it's the rank, except for cards wrapped into a
+      // grid under their parent (below), which take the rows beneath it.
+      const stackRows = (rowOf) => {
+        const buckets = {};
+        Object.keys(layoutNodes).forEach(id => {
+          const r = rowOf(id);
+          if (r === undefined) return;
+          (buckets[r] = buckets[r] || []).push(id);
         });
-        currentTop += maxH + RANK_GAP;
-      });
+        let currentTop = 30;
+        Object.keys(buckets).map(Number).sort((a, b) => a - b).forEach(r => {
+          const ids = buckets[r];
+          const maxH = Math.max(...ids.map(id => layoutNodes[id].height));
+          ids.forEach(id => {
+            layoutNodes[id].y = currentTop + layoutNodes[id].height / 2;
+          });
+          currentTop += maxH + RANK_GAP;
+        });
+      };
+      stackRows(id => nodeRank[id]);
 
       // Compute X positions.
       // When subgraph ownership is available (native-mobile pipeline), pack
@@ -489,6 +484,7 @@
         // the right. Subtrees are packed by their outlines row by row
         // (Reingold–Tilford style), so a wide branch deep down doesn't push
         // its siblings' upper rows apart. Other parents still get their edges.
+        const WRAP_LEAVES_OVER = 6;
         const ownerOf = {};
         filteredNodes.forEach(n => { ownerOf[n.id] = n.subgraphOwner || n.id; });
         const edgeOrder = {};
@@ -519,9 +515,14 @@
           || edgeOrder[u + '\u0000' + a] - edgeOrder[u + '\u0000' + b];
         Object.keys(childrenOf).forEach(u => childrenOf[u].sort(siblingOrder(u)));
 
-        // A contour maps rank -> [left, right], relative to the subtree's
-        // anchor (the x centre of its root).
+        // A contour maps display row -> [left, right], relative to the
+        // subtree's anchor (the x centre of its root).
         const offsetOf = {}; // child -> x offset from its parent's centre
+        // Long lists of leaf children wrap into a grid under their parent
+        // (plan Phase 3.3) instead of making one very long row.
+        const gridOf = {}; // parent -> { leaves, cols, cell, offset }
+        const displayRow = {}; // wrapped card -> display row
+        const rowOf = (id) => displayRow[id] ?? nodeRank[id];
         const packSide = (contours) => {
           // Place contours left to right, each as close as the ones before
           // allow. Returns the offsets and the merged contour.
@@ -553,14 +554,52 @@
         const contourOf = (id) => {
           const w = layoutNodes[id].width;
           const kids = childrenOf[id] || [];
-          const { offsets, merged } = packSide(kids.map(contourOf));
-          kids.forEach((k, i) => { offsetOf[k] = offsets[i]; });
-          merged[nodeRank[id]] = [-w / 2, w / 2];
+          const leaves = kids.filter(k => !(childrenOf[k] || []).length);
+          const wrap = leaves.length > WRAP_LEAVES_OVER;
+          // Items packed left to right: each non-leaf child's subtree and, when
+          // wrapping, one grid holding all the leaves, at the first leaf's place.
+          const items = [];
+          kids.forEach(k => {
+            if (wrap && leaves.includes(k)) {
+              if (k === leaves[0]) items.push({ grid: true });
+            } else {
+              items.push({ id: k });
+            }
+          });
+          const contours = items.map(item => {
+            if (!item.grid) return contourOf(item.id);
+            const cols = Math.max(3, Math.ceil(Math.sqrt(leaves.length)));
+            const cell = Math.max(...leaves.map(k => layoutNodes[k].width));
+            const c = {};
+            leaves.forEach((k, i) => {
+              const row = rowOf(id) + 1 + Math.floor(i / cols);
+              displayRow[k] = row;
+              const left = -cell / 2 + (i % cols) * (cell + HORIZ_GAP);
+              c[row] = c[row] ? [c[row][0], left + cell] : [left, left + cell];
+            });
+            gridOf[id] = { leaves, cols, cell };
+            return c;
+          });
+          const { offsets, merged } = packSide(contours);
+          items.forEach((item, i) => {
+            if (item.grid) gridOf[id].offset = offsets[i];
+            else offsetOf[item.id] = offsets[i];
+          });
+          merged[rowOf(id)] = [-w / 2, w / 2];
           return merged;
         };
         const placeFrom = (id, x) => {
           layoutNodes[id].x = x;
-          (childrenOf[id] || []).forEach(k => placeFrom(k, x + offsetOf[k]));
+          const grid = gridOf[id];
+          (childrenOf[id] || []).forEach(k => {
+            if (grid && grid.leaves.includes(k)) {
+              const i = grid.leaves.indexOf(k);
+              layoutNodes[k].x = x + grid.offset + (i % grid.cols) * (grid.cell + HORIZ_GAP);
+              layoutNodes[k].wrapped = true;
+            } else {
+              placeFrom(k, x + offsetOf[k]);
+            }
+          });
         };
 
         let currentLeft = MARGIN_X;
@@ -579,6 +618,7 @@
           roots.forEach((r, i) => placeFrom(r, currentLeft - left + offsets[i]));
           currentLeft += right - left + COLUMN_GAP;
         });
+        if (Object.keys(displayRow).length > 0) stackRows(rowOf);
 
         // Overflow column: pack unranked nodes into a rightmost column so
         // they stay visible. They keep whatever Y dagre assigned, so if a

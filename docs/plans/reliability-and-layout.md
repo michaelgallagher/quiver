@@ -279,6 +279,15 @@ The biggest remaining width is screens with a dozen or more direct children, whi
 
 Layout tests: three more known gaps cleared (hub-shortcut "straight line", and hub-branches "forward links point down" and "branches sit below the hub"). Two new tab-app checks pin the tree shape. 23 known gaps remain.
 
+**3.3 Long sibling lists wrap (2026-12-03).** When a screen has more than 6 leaf children (children with none of their own), they wrap into a grid under it. The grid is at least 3 columns wide, about √n in general, and is filled row by row in sibling order. Its first cell sits directly under the parent, and children with flows of their own branch to the right of it. The grid takes the rows below the parent, so the layout marks those cards `wrapped`. `computeLayoutMetrics` leaves them out of the "builder rows are kept" check, so that check still catches rows being overridden by accident. A new `long-list` fixture covers this.
+
+| Map (local, re-ranked) | Forward crossings | Mean parent offset | Area |
+|---|---|---|---|
+| Android, 73 screens | 157 → 140 | 3.41 → 2.22 | 20.6M → 17.5M |
+| iOS demo, 85 screens | 138 → 145 | 3.49 → 3.00 | 20.2M → 18.6M |
+
+The other maps have no screen with more than 6 leaf children, so they're unchanged. That includes the 91-screen iOS map, which has the widest rows: its width comes from many parents each with a few children, not from long lists. Lower thresholds didn't pay off. At "more than 3", its area fell only from 25.0M to 22.9M, and crossings rose by 37. Upward links on the Android map went from 6 to 9: these are links from a wrapped card on a lower grid row to a screen on a row it now sits below.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

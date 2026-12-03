@@ -163,6 +163,21 @@ function scenarioVisits() {
   return { nodes, edges };
 }
 
+// 11. A menu screen that links to a long list of leaf screens, plus one
+//     screen that starts a flow of its own.
+function longList() {
+  const items = Array.from({ length: 12 }, (_, i) => `Item${String(i + 1).padStart(2, "0")}`);
+  const edges = [
+    "Home>Services",
+    ...items.map((id) => `Services>${id}`),
+    "Services>Apply", "Apply>ApplyCheck", "ApplyCheck>ApplyDone",
+    "Home>Account", "Account>Settings",
+  ].map((s) => edge(s));
+  const graph = { nodes: nodesFor(edges), edges };
+  assignSubgraphLayout({ nodes: graph.nodes, edges: graph.edges, primaryStarts: [{ id: "Home", order: 0 }], lateralEdgePairs: new Set() });
+  return graph;
+}
+
 const FIXTURES = {
   "tab-app": { build: tabApp },
   "sheet-flow": { build: sheetFlow },
@@ -174,6 +189,7 @@ const FIXTURES = {
   "preview-host": { build: previewHost },
   "hub-branches": { build: hubBranches },
   "scenario-visits": { build: scenarioVisits },
+  "long-list": { build: longList },
 };
 
 module.exports = { FIXTURES };

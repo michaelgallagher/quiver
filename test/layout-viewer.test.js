@@ -11,7 +11,10 @@ test.after(closeBrowser);
 for (const [name, fixture] of Object.entries(FIXTURES)) {
   test(`viewer draws the layout module's positions: ${name}`, async () => {
     const graph = fixture.build();
-    const expected = layoutPositions(graph, fixture.options || {});
+    // Compare boxes only: the `wrapped` flag is layout metadata, not drawn.
+    const expected = Object.fromEntries(
+      Object.entries(layoutPositions(graph, fixture.options || {})).map(([id, { x, y, w, h }]) => [id, { x, y, w, h }]),
+    );
     const drawn = await measureLayout(graph, fixture.options || {});
     assert.deepEqual(drawn, expected);
   });

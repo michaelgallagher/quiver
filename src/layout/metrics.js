@@ -7,7 +7,8 @@
  * (scripts/layout-report.js). See docs/plans/reliability-and-layout.md.
  *
  * Positions are boxes in canvas pixels, keyed by node id:
- *   { [id]: { x, y, w, h } }   — x/y is the TOP-LEFT corner.
+ *   { [id]: { x, y, w, h, wrapped? } }   — x/y is the TOP-LEFT corner;
+ *   `wrapped` marks a card the layout put in a grid under its parent.
  * Nodes without a position (hidden, filtered, or dropped by the layout) are
  * counted in `missingNodes` and otherwise ignored.
  *
@@ -82,9 +83,12 @@ function computeLayoutMetrics(graph, positions) {
   }
 
   // (column, row) groups from the builders that ended up on different rows.
+  // Cards the layout wrapped into a grid (box.wrapped) are left out: they
+  // leave their row on purpose.
   const groups = new Map();
   for (const n of placed) {
     if (n.layoutRank === undefined || n.layoutRank === null) continue;
+    if (box(n.id).wrapped) continue;
     const key = `${n.subgraphOwner ?? ""}\u0000${n.layoutRank}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(box(n.id).y);
