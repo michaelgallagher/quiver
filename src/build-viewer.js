@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { dropDanglingEdges } = require("./drop-dangling-edges");
 
 // Stamped onto meta.json so the upgrade command can decide whether a map
 // needs migration or just a straight rebake. Bump on breaking shape changes
@@ -20,6 +21,10 @@ async function buildViewer(
 ) {
   const { name, title, rootOutputDir } = options;
   fs.mkdirSync(outputDir, { recursive: true });
+
+  // Links to pages that aren't on the map (beyond the crawl's reach) are
+  // never drawn, so don't store them.
+  ({ graph } = dropDanglingEdges(graph));
 
   // Read saved positions and hidden nodes if they exist (regeneration merge).
   // Both are persisted to disk by the server (PUT /api/maps/:name/{positions,hidden}).

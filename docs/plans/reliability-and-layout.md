@@ -348,6 +348,27 @@ What's left is links that point up, which stay straight, and maps without builde
 
 Layout tests: a new universal check, "forward links don't run through other cards", passes on every fixture. Before this step it failed on five of them. 25 known gaps remain across the test suites.
 
+**3.7 Web pages stop bringing in their link structure (2026-12-04).** The web jump-off crawler now always drops links inside page chrome, whether or not the screenshots hide it. `extractRuntimeLinks` in `src/crawler.js` takes a new `skipChrome` option, which drops:
+- links inside `header`, `footer` or `nav` (and their ARIA roles) outside the main content;
+- links inside the prototype-kit and nhs.uk containers in `CHROME_SELECTORS` (`src/web-jumpoff-crawler.js`). The chrome-stripping CSS is now built from the same list.
+
+A `<header>` inside an article and in-page tabs in a `<nav>` inside the main content are kept. Before this, chrome links were only dropped when `hideNativeChrome` hid them. The crawl prints how many chrome links it skipped. The page cache key gains a `linkRules` version, so cached child lists from the old rules aren't reused: the first crawl after this change misses the cache.
+
+`buildViewer` now drops edges whose source or target isn't a node before writing `graph-data.json` (`src/drop-dangling-edges.js`). `quiver upgrade` goes through `buildViewer`, so it cleans existing maps too.
+
+On saved maps (not re-crawled):
+
+| Map (local) | Stored edges | graph-data.json |
+|---|---|---|
+| iOS, 91 screens | 1045 → 160 | 203KB → 65KB |
+| Android demo, 73 screens | 407 → 178 | 110KB → 71KB |
+| Android, 73 screens | 212 → 151 | 73KB → 62KB |
+| iOS demo, 85 screens | 243 → 131 | 80KB → 60KB |
+
+All the dropped edges were web links to pages the crawl never reached. The layout already ignored them, so no drawn link changes. The chrome-link change only shows on a fresh crawl, which hasn't been run. It should remove the footer-page chain on the Android demo (cookies, privacy, terms), because those pages are only reached through footer links.
+
+Tests: a new `test/web-links.test.js` checks the chrome rules in a real page (header, footer, nav, a class-marked bottom bar, and content headers and tabs that must be kept), the edge pruning, and that `buildViewer` writes no dangling edges. The `web-chrome` fixture now models what the pipeline writes: no chrome links, one footer-type page reached from the content, and 30 links to pages that weren't crawled, passed through `dropDanglingEdges`. Its two known gaps ("forward links don't cross" and the shuffled-order check) are cleared. 23 known gaps remain across the test suites.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

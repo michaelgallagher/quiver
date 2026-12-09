@@ -11,6 +11,7 @@
  */
 const { assignSubgraphLayout } = require("../../../src/layout-ranks");
 const { inferVirtualSubgraphOwners } = require("../../../src/infer-subgraph-owners");
+const { dropDanglingEdges } = require("../../../src/drop-dangling-edges");
 
 function edge(spec, extra = {}) {
   const [pair, type = "link"] = spec.split(":");
@@ -85,23 +86,26 @@ function backLinks() {
   return graph;
 }
 
-// 5. A native screen opens a web journey whose pages all carry header and
-//    footer links, plus links to pages that were never crawled.
+// 5. A native screen opens a web journey, as the pipeline now writes it.
+//    Every page also had header and footer links (privacy, cookies,
+//    accessibility, terms), but the crawler drops links inside page chrome,
+//    so those pages only appear when the content links to one: here the
+//    result page links to the privacy page. The result page also links to
+//    30 pages the crawler never visited; buildViewer drops those edges.
 function webChrome() {
   const W = (p) => `https://example.org/${p}`;
   const pages = ["start", "question-1", "question-2", "result"];
-  const chrome = ["privacy", "cookies", "accessibility", "terms"];
   // URLs contain ":", so build these edges directly rather than with edge().
   const link = (source, target, type = "link") => ({ source, target, type });
   const edges = [link("Home", W("start"), "web-view")];
   for (let i = 0; i < pages.length - 1; i++) edges.push(link(W(pages[i]), W(pages[i + 1])));
-  for (const p of pages) for (const c of chrome) edges.push(link(W(p), W(c)));
+  edges.push(link(W("result"), W("privacy")));
   for (let i = 0; i < 30; i++) edges.push(link(W("result"), W(`not-crawled-${i}`)));
-  const ids = ["Home", ...pages.map(W), ...chrome.map(W)];
-  const graph = {
+  const ids = ["Home", ...pages.map(W), W("privacy")];
+  const { graph } = dropDanglingEdges({
     nodes: ids.map((id) => ({ id, label: id, urlPath: id, type: id === "Home" ? "screen" : "web-page" })),
     edges,
-  };
+  });
   assignSubgraphLayout({ nodes: graph.nodes, edges: graph.edges, primaryStarts: [{ id: "Home", order: 0 }], lateralEdgePairs: new Set() });
   return graph;
 }

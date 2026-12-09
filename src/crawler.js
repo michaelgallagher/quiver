@@ -356,9 +356,23 @@ async function crawlAndScreenshot(graph, options) {
   return graph;
 }
 
+/**
+ * Read the links and form actions on the current page.
+ *
+ * Options:
+ *   skipHidden      drop links that aren't visible (used when chrome is
+ *                   hidden with CSS, so hidden chrome links are dropped too)
+ *   skipChrome      drop links inside page chrome, visible or not: the page
+ *                   header, footer and site navigation (header, footer, nav
+ *                   and their ARIA roles, outside the main content), plus
+ *                   anything matching `chromeSelectors`
+ *   chromeSelectors extra CSS selectors that mark chrome containers
+ *
+ * Returns { links, acceptedCount, filteredCount, hiddenCount, chromeCount }.
+ */
 async function extractRuntimeLinks(page, currentPath, baseUrl, options = {}) {
-  const { skipHidden = false } = options;
-  const rawResult = await page.evaluate(({ layoutHints, globalNavHints, skipHidden }) => {
+  const { skipHidden = false, skipChrome = false, chromeSelectors = [] } = options;
+  const rawResult = await page.evaluate(({ layoutHints, globalNavHints, skipHidden, skipChrome, chromeSelectors }) => {
     function isLikelyLayoutLink(element) {
       if (!(element instanceof Element)) return false;
 
@@ -406,12 +420,34 @@ async function extractRuntimeLinks(page, currentPath, baseUrl, options = {}) {
       return r.width > 0 && r.height > 0;
     }
 
+    // Page chrome: the site header, footer and navigation, which repeat on
+    // every page. Landmarks count only outside the main content, so a
+    // <header> inside an article or in-page tabs in a <nav> are kept.
+    const MAIN = 'main, [role="main"], .nhsuk-main-wrapper, #main-content';
+    const LANDMARKS = 'header, footer, nav, [role="banner"], [role="contentinfo"], [role="navigation"]';
+    function isInChrome(el) {
+      for (const selector of chromeSelectors) {
+        try {
+          if (el.closest(selector)) return true;
+        } catch {
+          // ignore invalid selectors
+        }
+      }
+      const landmark = el.closest(LANDMARKS);
+      return Boolean(landmark && !landmark.closest(MAIN));
+    }
+
     const links = [];
     let hiddenSkipped = 0;
+    let chromeSkipped = 0;
 
     document.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");
       if (!href) return;
+      if (skipChrome && isInChrome(a)) {
+        chromeSkipped += 1;
+        return;
+      }
       if (skipHidden && !isVisible(a)) {
         hiddenSkipped += 1;
         return;
@@ -428,6 +464,10 @@ async function extractRuntimeLinks(page, currentPath, baseUrl, options = {}) {
     document.querySelectorAll("form[action]").forEach((form) => {
       const action = form.getAttribute("action");
       if (!action) return;
+      if (skipChrome && isInChrome(form)) {
+        chromeSkipped += 1;
+        return;
+      }
       if (skipHidden && !isVisible(form)) {
         hiddenSkipped += 1;
         return;
@@ -444,11 +484,12 @@ async function extractRuntimeLinks(page, currentPath, baseUrl, options = {}) {
       });
     });
 
-    return { links, hiddenSkipped };
-  }, { layoutHints: LAYOUT_CONTAINER_HINTS, globalNavHints: GLOBAL_NAV_CONTAINER_HINTS, skipHidden });
+    return { links, hiddenSkipped, chromeSkipped };
+  }, { layoutHints: LAYOUT_CONTAINER_HINTS, globalNavHints: GLOBAL_NAV_CONTAINER_HINTS, skipHidden, skipChrome, chromeSelectors });
 
   const rawLinks = rawResult.links;
   const hiddenCount = rawResult.hiddenSkipped || 0;
+  const chromeCount = rawResult.chromeSkipped || 0;
   const accepted = [];
   let filteredCount = 0;
 
@@ -488,6 +529,7 @@ async function extractRuntimeLinks(page, currentPath, baseUrl, options = {}) {
     acceptedCount: accepted.length,
     filteredCount,
     hiddenCount,
+    chromeCount,
   };
 }
 

@@ -141,8 +141,6 @@ const KNOWN_GAPS = {
   "sheet-flow / an unreachable first step is not a start column": "unreachable screens become start columns (plan Phase 3.8)",
   "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "web-chrome / forward links don't cross": "header and footer links pull chrome pages into the journey (plan Phase 3.7)",
-  "web-chrome / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "tall-screenshot / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "static-sections / each URL section is its own column": "static web maps have no section columns (plan Phase 3.9)",
   "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",

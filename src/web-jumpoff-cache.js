@@ -62,6 +62,10 @@ function buildFingerprint(config, viewport) {
         ? config.injectCss
         : null,
     screenshots: config && config.screenshots !== false,
+    // Bump when the crawler's link rules change, so cached child lists
+    // from older rules aren't reused. 2: page-chrome links are always
+    // dropped (reliability-and-layout Phase 3.7).
+    linkRules: 2,
   };
   return crypto
     .createHash("sha256")

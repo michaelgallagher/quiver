@@ -375,12 +375,16 @@ async function generateNative(options) {
         cacheHits = 0,
         cacheMisses = 0,
         linksHidden = 0,
+        linksChrome = 0,
       } = webResult.stats;
       if (cacheHits > 0 || cacheMisses > 0) {
         console.log(`   Cache: ${cacheHits} hit(s), ${cacheMisses} miss(es)`);
       }
       if (linksHidden > 0) {
         console.log(`   Hidden links skipped: ${linksHidden}`);
+      }
+      if (linksChrome > 0) {
+        console.log(`   Header, footer and navigation links skipped: ${linksChrome}`);
       }
       if (webResult.stats.pagesFailed > 0) {
         console.log(

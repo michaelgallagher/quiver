@@ -14,6 +14,26 @@ const {
   DEFAULT_TTL_MS,
 } = require("./web-jumpoff-cache");
 
+// Containers that hold page chrome on NHS prototypes and nhs.uk: the app
+// and site headers, bottom navigation, footer and cookie banners. Links
+// inside them are never followed (see extractRuntimeLinks' skipChrome), and
+// when hideNativeChrome is on they're hidden in screenshots too.
+const CHROME_SELECTORS = [
+  ".hide-on-native",
+  ".app-global-navigation-native",
+  ".app-global-navigation-web",
+  "header.nhsuk-header",
+  ".nhsuk-header",
+  ".app-bottom-navigation",
+  "#bottomNav",
+  ".nhsapp-tab-bar",
+  ".nhsuk-footer-container",
+  ".nhsuk-footer",
+  "#nhsuk-cookie-banner",
+  ".nhsuk-cookie-banner",
+  "#cookiebanner",
+];
+
 /**
  * Crawl one or more externally-hosted web prototypes that a native (iOS /
  * Android) prototype links out to, and return a graph-compatible subgraph
@@ -105,6 +125,9 @@ async function crawlWebJumpoffs(seedUrls, { outputDir, config, viewport } = {}) 
     // strip via the `hideNativeChrome` CSS injection — the user can't see
     // them, so following them would surface unreachable pages.
     linksHidden: 0,
+    // Links skipped because they sit inside page chrome (see CHROME_SELECTORS
+    // and extractRuntimeLinks' skipChrome), whether or not it was hidden.
+    linksChrome: 0,
     originsSkipped: [],
   };
 
@@ -185,20 +208,8 @@ async function crawlWebJumpoffs(seedUrls, { outputDir, config, viewport } = {}) 
     .app-width-container { padding-top: 0 !important; }
 
     /* Belt-and-braces: NHS prototype-kit chrome that some hosted
-       prototypes don't wrap in .hide-on-native */
-    .app-global-navigation-native,
-    .app-global-navigation-web,
-    header.nhsuk-header,
-    .nhsuk-header,
-    .app-bottom-navigation,
-    #bottomNav,
-    .nhsapp-tab-bar,
-    .nhsuk-footer-container,
-    .nhsuk-footer,
-    /* Cookie / consent banners on nhs.uk and similar */
-    #nhsuk-cookie-banner,
-    .nhsuk-cookie-banner,
-    #cookiebanner { display: none !important; }
+       prototypes don't wrap in .hide-on-native, and cookie banners */
+    ${CHROME_SELECTORS.filter((s) => s !== ".hide-on-native").join(",\n    ")} { display: none !important; }
   `;
 
   function buildInitScript() {
@@ -406,17 +417,20 @@ async function crawlWebJumpoffs(seedUrls, { outputDir, config, viewport } = {}) 
       }
 
       if (depth < maxDepth) {
-        // Filter links inside hidden chrome only when chrome-stripping is
-        // active. With `hideNativeChrome: false` the user is asking to see
-        // pages with their full chrome, so the chrome links should still
-        // be followed to give an honest map.
-        const { links, hiddenCount = 0 } = await extractRuntimeLinks(
+        // Links inside page chrome (header, footer, site navigation, cookie
+        // banners) are always dropped, whether or not the screenshots hide
+        // the chrome: they repeat on every page and would pull the whole
+        // site's structure into the journey. When chrome-stripping is on,
+        // any other link the CSS hides is dropped too, since the user can't
+        // see it.
+        const { links, hiddenCount = 0, chromeCount = 0 } = await extractRuntimeLinks(
           page,
           urlPath,
           origin,
-          { skipHidden: hideNativeChrome },
+          { skipHidden: hideNativeChrome, skipChrome: true, chromeSelectors: CHROME_SELECTORS },
         );
         stats.linksHidden += hiddenCount;
+        stats.linksChrome += chromeCount;
         for (const link of links) {
           if (link.kind !== "anchor") continue;
           const childUrl = origin + link.target;

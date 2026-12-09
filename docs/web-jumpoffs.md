@@ -57,7 +57,11 @@ For each crawled URL the tool records:
 
 ### Links inside hidden chrome are ignored
 
-When `hideNativeChrome` is on (the default), the BFS link-extractor also skips any `<a>` whose own or ancestor's computed `display` is `none`, `visibility` is `hidden`, or final `getBoundingClientRect` is zero-by-zero. This means the chrome we hide visually is also hidden from the graph — pages reachable only via the bottom nav, header logo, footer, or cookie banner don't appear as web-page nodes, because the user can't actually click those links inside the production native InAppBrowser. The crawl phase prints a `Hidden links skipped: N` line summarising how many were filtered. Set `hideNativeChrome: false` to opt out — useful when you want a structural map of the hosted prototype in isolation rather than as it appears inside the native app.
+The BFS link-extractor never follows links inside page chrome: the site header, footer and navigation (`header`, `footer`, `nav` and their ARIA roles, outside the main content) and the NHS prototype-kit and nhs.uk containers in `CHROME_SELECTORS` in `src/web-jumpoff-crawler.js` (app header, bottom navigation, footer, cookie banners). This holds whether or not the screenshots hide the chrome, because those links repeat on every page and would otherwise pull the whole site's structure into the journey. The crawl prints `Header, footer and navigation links skipped: N`.
+
+When `hideNativeChrome` is on (the default), it also skips any other `<a>` whose own or ancestor's computed `display` is `none`, `visibility` is `hidden`, or final `getBoundingClientRect` is zero-by-zero, because the user can't click those inside the production native InAppBrowser. The crawl prints `Hidden links skipped: N`. Set `hideNativeChrome: false` to show the chrome in screenshots; its links are still not followed.
+
+Links to pages the crawl didn't reach (beyond `maxDepth` or `maxPages`) aren't stored: `buildViewer` drops edges whose source or target isn't a node before writing `graph-data.json`.
 
 ### Native chrome stripping
 
@@ -102,7 +106,7 @@ Defaults: `maxDepth: 3`, `maxPages: 40`, `timeoutMs: 15000`, `sameOriginOnly: tr
 The crawl output is cached on disk per page. Subsequent runs (e.g. running the tool against your iOS prototype after running it against the Android one, where both link to the same Heroku origins) skip the network round-trip and screenshot capture for any URL the cache already has.
 
 - **Location**: `$XDG_CACHE_HOME/quiver/web-pages/` (default `~/.cache/quiver/web-pages/`).
-- **Key**: `sha256(canonical_url + config_fingerprint)`. The fingerprint covers the fields that change a single page's captured output: viewport, `hideNativeChrome`, `injectCss`, screenshots-enabled. Changing those fields auto-invalidates without manual intervention. `maxDepth`/`maxPages`/`timeoutMs`/`allowlist` are *not* in the fingerprint because they only affect BFS shape, not page content.
+- **Key**: `sha256(canonical_url + config_fingerprint)`. The fingerprint covers the fields that change a single page's captured output: viewport, `hideNativeChrome`, `injectCss`, screenshots-enabled, plus a `linkRules` version that's bumped when the crawler's link rules change, so cached child lists from older rules aren't reused. Changing those fields auto-invalidates without manual intervention. `maxDepth`/`maxPages`/`timeoutMs`/`allowlist` are *not* in the fingerprint because they only affect BFS shape, not page content.
 - **TTL**: 24 hours by default (`webJumpoffs.cache.ttlMs`). Older entries are pruned automatically before each run.
 - **Errors aren't cached** — they retry every run, since they're often transient (timeouts, 503s).
 
