@@ -426,7 +426,7 @@ Tests: the determinism check passes on all 12 fixtures, which clears 9 known gap
 
 Real maps: native and section-column maps are unchanged. Six dagre-laid scenario and web maps move slightly, because dagre now sees a different order. For example, nhsapp-nav: crossings 21 → 24, area 15.1M → 13.2M. breast-screening: crossings 2 → 0. Two small recordings grow by 0.2–0.3M.
 
-*Where Phase 3 stands.* All layout fixtures pass except the revisited-row gap above. The two static web maps' section columns now wrap into bands (see the follow-up to 3.9). The "maps look hand-drawn" check is the maintainer's.
+*Where Phase 3 stands.* All layout fixtures pass except the revisited-row gap above (fixed below). The two static web maps' section columns now wrap into bands (see the follow-up to 3.9). The "maps look hand-drawn" check is the maintainer's.
 
 **Follow-up to 3.9: section columns wrap into bands (2026-12-09).** Step 3.9 left both static web maps as one long band of columns. When every column of a map is a URL section column, the layout now wraps the placed columns into bands stacked top to bottom (`wrapColumnsIntoBands` in `src/layout/index.js`). Columns keep their order and fill each band left to right. It tries each number of bands and keeps the one whose whole map is closest to 16:10. Only x and y change: rows, trees and grids inside a column are as before. Bands are two row gaps apart. Native maps, maps with a shelf and maps with `--from` start pages stay on one band.
 
@@ -438,6 +438,21 @@ Real maps: native and section-column maps are unchanged. Six dagre-laid scenario
 Crossings and upward links fall because links between sections are shorter. The crossings shown by default, inside sections, are unchanged (140 and 244). Area rises by 7–9M because a short column next to a tall one leaves space below it. The 326-page map comes out at 2.0 rather than 1.6, because three bands are the closest whole number. Its third band holds three small columns at the bottom left, under the legend at fit-to-screen. No other map changes.
 
 Tests: a new test in `test/web-sections.test.js` lays out 16 sections. It checks that they wrap into more than one band, that columns fill bands in order, that no cards overlap, and that the map is less than 3 times as wide as it is tall. It fails on the code before this change.
+
+**Fix for the revisited-row gap (2026-12-09).** Scenario and recorded maps take their rows from visit order. A page visited before a page that links on to it could sit above it or beside it, so the journey link ran flat or pointed up. Phase 3.1's "rows follow the flow" only covered column maps.
+
+A new builder step, `rowsFollowForwardLinks` in `src/layout-ranks.js`, moves the target of each forward link (as `classifyEdges` decides) down to at least one row below its source. Rows only move down. Two pages that link to each other and share a row are tab siblings, and they keep their row. If another link moves one of them down, the link between them is treated like any other forward link on the next pass, and the passes repeat until nothing moves. Without that, a sibling could be left above its partner.
+
+The step runs where scenario rows are made: in the scenario runner, after its visit-order and BFS rows; in the recorder; and in the multi-scenario merge, where a shared page keeps its first scenario's row. The viewer doesn't change rows, so the universal "builder rows are kept" check still holds. `scripts/lib/rerank.js` applies the step to saved scenario maps, so the report shows its effect.
+
+| Map (local, re-ranked) | Upward or flat | Crossings | Through cards | Area |
+|---|---|---|---|---|
+| Web recording, 17 pages | 8 → 2 | 1 → 0 | 2 → 0 | 2.2M → 1.3M |
+| Web scenario, 17 pages | 15 → 5 | 11 → 8 | 6 → 2 | 7.1M → 5.6M |
+
+No other saved map has a forward link pointing up or running flat except tab siblings, which are on one row deliberately. The "upward" figures on the other scenario maps (3 to 22) are all sibling pairs.
+
+Tests: the revisited-row fixture now runs `rowsFollowForwardLinks` as its builder step. Its "forward links point down" known gap is cleared. Its row check now covers every row instead of the old three-card row, and a new check puts each step below the step that links to it. Four new tests in `test/layout-ranks.test.js` cover moving pages down, siblings keeping their row, back links and rows only moving down, and a split sibling pair. No layout fixture has a known gap now. 9 known gaps remain in the suite, all in parser, flow and normaliser tests.
 
 ## Phase 4: find and explain missing screens
 

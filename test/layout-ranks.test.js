@@ -79,3 +79,43 @@ test("virtual owner inference leaves graphs with existing owners alone", () => {
   inferVirtualSubgraphOwners(g);
   assert.ok(g.nodes.every((n) => n.subgraphOwner === "root"));
 });
+
+const { rowsFollowForwardLinks } = require("../src/layout-ranks");
+
+function ranked(specs, ranks, start) {
+  const g = graphFrom(specs);
+  for (const n of g.nodes) n.layoutRank = ranks[n.id];
+  if (start) g.nodes.find((n) => n.id === start).isStartNode = true;
+  return g;
+}
+
+test("scenario rows: a page moves below the page that links on to it", () => {
+  const g = ranked(["start>search", "search>results", "results>done"], { start: 0, search: 1, results: 1, done: 0 }, "start");
+  assert.equal(rowsFollowForwardLinks(g.nodes, g.edges), 2);
+  const n = byId(g);
+  assert.equal(n.results.layoutRank, 2);
+  assert.equal(n.done.layoutRank, 3);
+});
+
+test("scenario rows: pages that link to each other keep their shared row", () => {
+  const g = ranked(["start>a", "a>b", "b>a"], { start: 0, a: 1, b: 1 }, "start");
+  assert.equal(rowsFollowForwardLinks(g.nodes, g.edges), 0);
+  assert.equal(byId(g).b.layoutRank, 1);
+});
+
+test("scenario rows: back links don't move pages, and rows only move down", () => {
+  const g = ranked(["start>a", "a>b", "b>start"], { start: 0, a: 3, b: 5 }, "start");
+  assert.equal(rowsFollowForwardLinks(g.nodes, g.edges), 0);
+  const n = byId(g);
+  assert.deepEqual([n.start.layoutRank, n.a.layoutRank, n.b.layoutRank], [0, 3, 5]);
+});
+
+test("scenario rows: siblings split up by another link are then treated as a link", () => {
+  // a and b share row 1 and link both ways; a > b is the forward one. x then
+  // pushes a to row 2, so b follows it below.
+  const g = ranked(["start>a", "start>x", "a>b", "b>a", "x>a"], { start: 0, a: 1, b: 1, x: 1 }, "start");
+  rowsFollowForwardLinks(g.nodes, g.edges);
+  const n = byId(g);
+  assert.equal(n.a.layoutRank, 2);
+  assert.equal(n.b.layoutRank, 3);
+});

@@ -231,4 +231,72 @@ function findBackEdges(edges, nodeIds, roots = []) {
   return backEdges;
 }
 
-module.exports = { assignSubgraphLayout };
+/**
+ * Rows follow forward links on maps whose rows come from visit order
+ * (scenario and recorded maps): a page a forward link reaches is moved down
+ * to at least one row below the page linking to it. Rows only ever move
+ * down. Visit order alone can put a page above or beside a page that links
+ * on to it, when it was visited first.
+ *
+ * Forward links are the ones the layout draws as journey links
+ * (classifyEdges: not back links, global navigation, tab links or links into
+ * a start). Two pages that link to each other and share a row keep it,
+ * because scenario maps put tab siblings side by side on purpose. If another
+ * link moves one of them down, the pair is no longer on one row, and the
+ * link between them is treated like any other forward link.
+ *
+ * @param {Array} nodes - graph nodes, mutated in place (layoutRank)
+ * @param {Array} edges - graph edges
+ * @returns {number} how many pages moved
+ */
+function rowsFollowForwardLinks(nodes, edges) {
+  const { classifyEdges } = require("./layout");
+  const ids = new Set(nodes.map((n) => n.id));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const visible = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  const { classes } = classifyEdges({ nodes, edges: visible });
+  const linked = new Set(visible.map((e) => `${e.source}\u0000${e.target}`));
+  const moved = new Set();
+  // One pass in topological order (forward links form no cycles). Siblings
+  // are decided by the rows at the start of the pass, so a pair that a pass
+  // splits up is treated as an ordinary link in the next one. Rows only move
+  // down, so this settles.
+  const pass = () => {
+    const down = new Map();
+    const inDegree = new Map(nodes.map((n) => [n.id, 0]));
+    const seen = new Set();
+    visible.forEach((e, i) => {
+      if (classes[i] !== "forward") return;
+      const s = byId.get(e.source), t = byId.get(e.target);
+      if (s.layoutRank == null || t.layoutRank == null) return;
+      // Siblings: linked both ways and on the same row.
+      if (linked.has(`${e.target}\u0000${e.source}`) && s.layoutRank === t.layoutRank) return;
+      const key = `${e.source}\u0000${e.target}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (!down.has(e.source)) down.set(e.source, []);
+      down.get(e.source).push(e.target);
+      inDegree.set(e.target, inDegree.get(e.target) + 1);
+    });
+    let changed = false;
+    const queue = [...inDegree].filter(([, d]) => d === 0).map(([id]) => id).sort();
+    while (queue.length) {
+      const u = queue.shift();
+      for (const v of down.get(u) || []) {
+        const below = byId.get(u).layoutRank + 1;
+        if (byId.get(v).layoutRank < below) {
+          byId.get(v).layoutRank = below;
+          moved.add(v);
+          changed = true;
+        }
+        inDegree.set(v, inDegree.get(v) - 1);
+        if (inDegree.get(v) === 0) queue.push(v);
+      }
+    }
+    return changed;
+  };
+  for (let i = 0; i <= nodes.length && pass(); i++);
+  return moved.size;
+}
+
+module.exports = { assignSubgraphLayout, rowsFollowForwardLinks };

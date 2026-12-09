@@ -12,10 +12,11 @@
  *
  * It's an approximation of a full rebuild, good enough to preview a ranking
  * change. Native column maps are re-ranked, and web maps with no structure
- * get section columns (src/web-sections.js). Scenario maps (visitOrder) are
- * returned unchanged.
+ * get section columns (src/web-sections.js). Scenario maps (visitOrder) keep
+ * their rows, moved down where a forward link points up or runs flat
+ * (rowsFollowForwardLinks); they're marked re-ranked only when a row moved.
  */
-const { assignSubgraphLayout } = require("../../src/layout-ranks");
+const { assignSubgraphLayout, rowsFollowForwardLinks } = require("../../src/layout-ranks");
 const { assignSectionColumns } = require("../../src/web-sections");
 
 function canRerank(graph) {
@@ -38,6 +39,13 @@ function rerankGraph(graph) {
     });
     const sectioned = assignSectionColumns({ ...graph, nodes });
     return { graph: sectioned.graph, reranked: sectioned.applied };
+  }
+  if (graph.nodes.some((n) => n.visitOrder !== undefined && n.visitOrder !== null)) {
+    // Scenario and recorded maps keep their visit-order rows, moved down
+    // where a forward link would otherwise point up or run flat.
+    const nodes = graph.nodes.map((n) => ({ ...n }));
+    const moved = rowsFollowForwardLinks(nodes, graph.edges);
+    return { graph: { ...graph, nodes }, reranked: moved > 0 };
   }
   if (!canRerank(graph)) {
     // Static web maps saved before section columns (plan Phase 3.9) get them

@@ -95,6 +95,8 @@ Maps with `--from` start pages are laid out from those pages instead.
 
 When nodes carry `layoutRank` but no `subgraphOwner` (typical for iOS prototypes without explicit tabs, and for many web scenarios), the tool keeps Dagre's computed X positions — Dagre laid out the actual edges with `rankdir: 'TB'`, so its X reflects tree structure (children sit horizontally under their parents). Y is overridden with rank-based stacking so rank rows align cleanly. Dagre's X was worked out for its own rows, so two cards it put on different rows can land on the same row here. Cards on each row are pushed apart, keeping Dagre's left-to-right order, until they're a gap apart.
 
+Scenario and recorded maps get their rows from visit order. When a page was visited before a page that links on to it, the builders move it down to the row below that page, so journey links point down. Pages that link to each other and share a row, which are tab siblings, keep that row.
+
 A future improvement (Part B in [roadmap.md](plans/roadmap.md#workstream-2--tree-shaped-layout)) will infer virtual subgraph owners from hub-shaped graphs, bringing iOS-without-tabs and web-without-mutual-tabs into the column-packed layout. For now this rank-row tree shape replaces what was previously a centred-blob fallback.
 
 ### Without ranks — pure Dagre

@@ -9,7 +9,7 @@
  *
  * Don't name real prototypes here. Describe shapes, not projects.
  */
-const { assignSubgraphLayout } = require("../../../src/layout-ranks");
+const { assignSubgraphLayout, rowsFollowForwardLinks } = require("../../../src/layout-ranks");
 const { inferVirtualSubgraphOwners } = require("../../../src/infer-subgraph-owners");
 const { dropDanglingEdges } = require("../../../src/drop-dangling-edges");
 const { assignSectionColumns } = require("../../../src/web-sections");
@@ -190,7 +190,7 @@ function longList() {
 
 // 12. A scenario map whose recorded rows differ from the link structure:
 //     /results was recorded on the same row as /search, the step before it.
-//     Dagre puts it a row lower, at the same X as /account.
+//     The builders' rowsFollowForwardLinks step moves it a row lower.
 function revisitedRow() {
   const order = ["/start", "/search", "/results", "/account", "/settings"];
   const edges = ["/start>/search", "/search>/results", "/start>/account", "/account>/settings"].map((s) => edge(s));
@@ -201,6 +201,8 @@ function revisitedRow() {
     n.layoutRank = rank[n.id];
   }
   nodes.find((n) => n.id === "/start").isStartNode = true;
+  // The scenario builders' last step, as the scenario runner runs it.
+  rowsFollowForwardLinks(nodes, edges);
   return { nodes, edges };
 }
 

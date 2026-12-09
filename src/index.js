@@ -27,6 +27,7 @@ const { parseKotlinProject } = require("./kotlin-parser");
 const { buildKotlinGraph } = require("./kotlin-graph-builder");
 const { crawlAndScreenshotAndroid } = require("./kotlin-crawler");
 const { inferVirtualSubgraphOwners } = require("./infer-subgraph-owners");
+const { rowsFollowForwardLinks } = require("./layout-ranks");
 const {
   loadConfig,
   applyExclusions,
@@ -849,6 +850,10 @@ function mergeScenarioGraphs(results, mapOutputDirs, scenarioMapNames) {
 
     nextRank += origRanks.length;
   }
+
+  // Shared pages keep their first scenario's row, which can put them above a
+  // page from a later scenario that links on to them.
+  rowsFollowForwardLinks(nodes, edges);
 
   return { nodes, edges };
 }

@@ -1,5 +1,6 @@
 const { chromium } = require("playwright");
 const path = require("path");
+const { rowsFollowForwardLinks } = require("./layout-ranks");
 const fs = require("fs");
 const {
   startServer,
@@ -512,6 +513,9 @@ async function visitDrivenMap(options) {
       }
     }
   }
+
+  // Visit order can put a page beside or above a page that links on to it.
+  rowsFollowForwardLinks([...nodes.values()], edges);
 
   crawlStats.runtimeEdgesDiscovered = edges.length;
 }

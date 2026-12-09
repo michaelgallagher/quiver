@@ -165,12 +165,19 @@ const SPECIFIC = {
   },
   "revisited-row": {
     "cards that share a row are a gap apart": ({ pos }) => {
-      const row = ["/search", "/results", "/account"].map((id) => pos[id]).sort((a, b) => a.x - b.x);
-      for (let i = 1; i < row.length; i++) {
-        assert.equal(row[i].y, row[0].y);
-        const gap = row[i].x - (row[i - 1].x + row[i - 1].w);
-        assert.ok(gap >= 32, `gap is ${gap}px`);
+      const rows = {};
+      for (const b of Object.values(pos)) (rows[b.y] = rows[b.y] || []).push(b);
+      for (const list of Object.values(rows)) {
+        list.sort((a, b) => a.x - b.x);
+        for (let i = 1; i < list.length; i++) {
+          const gap = list[i].x - (list[i - 1].x + list[i - 1].w);
+          assert.ok(gap >= 32, `gap is ${gap}px`);
+        }
       }
+    },
+    "a step sits below the step that links to it": ({ pos }) => {
+      assert.ok(pos["/results"].y > pos["/search"].y);
+      assert.ok(pos["/settings"].y > pos["/account"].y);
     },
   },
   "scenario-visits": {
@@ -182,7 +189,6 @@ const SPECIFIC = {
 
 // Checks the current layout fails, with the reason. Key: "<fixture> / <check>".
 const KNOWN_GAPS = {
-  "revisited-row / forward links point down": "scenario rows can put a step beside the step before it",
 };
 
 for (const [name, fixture] of Object.entries(FIXTURES)) {

@@ -1,3 +1,4 @@
+const { rowsFollowForwardLinks } = require("./layout-ranks");
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -413,6 +414,9 @@ async function startRecording({
       const firstNode = nodes.get(visitOrder[0]);
       if (firstNode) firstNode.isStartNode = true;
     }
+
+    // Visit order can put a page beside or above a page that links on to it.
+    rowsFollowForwardLinks([...nodes.values()], edges);
 
     // ─── Build viewer ─────────────────────────────────────────────────
 
