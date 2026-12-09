@@ -322,6 +322,32 @@ No local map has overlapping cards now. Most maps are 12–17% bigger from the g
 
 Layout tests: the new fixture adds a "cards that share a row are a gap apart" check and two known gaps: "forward links point down" (its recorded rows put a step beside the step before it, as on the real scenario maps) and the shuffled-order check that step 3.10 fixes. 25 known gaps remain across the test suites.
 
+**3.6 Edge routing and visibility (2026-12-03).** `routeEdge` in `src/layout/index.js` draws each forward link as an elbow line through the gaps between cards. It goes down from the parent, across in the gap between the rows, and down into the top of the child, so a parent's children hang off one shared line.
+- A link that skips rows drops into the gap below its source, runs down the gap beside its target, and crosses in the gap above it.
+- A link between two cards on the same row (a hub to the other tabs) goes over the top.
+- Other forward links (the few that point up) and all other classes stay straight.
+
+The viewer draws the corners rounded, puts each elbow label above the card it points to (`labelPoint`), and re-routes a node's links when it's dragged.
+
+Back, cross-column and global links are hidden by default. Hovering or focusing a page shows the hidden links that touch it. A new **Show all links** toolbar toggle shows them all and is remembered per map. Global navigation links also show while the existing **Global nav** toggle is on. Card positions don't change.
+
+A new metric, `edgesThroughCards`, counts forward links whose drawn line runs through a card other than its own two ends. It routes edges the same way the viewer does, so `computeLayoutMetrics` now takes the layout's card options as a third argument. The report shows it as "thru". Figures are with straight lines (3.5) → elbow lines (3.6):
+
+| Map (local) | Forward links through other cards |
+|---|---|
+| iOS, 91 screens | 57 → 0 |
+| iOS demo, 85 screens | 48 → 0 |
+| Android, 73 screens | 58 → 2 |
+| Android demo, 73 screens | 67 → 0 |
+| Web, 64 screens | 25 → 2 |
+| Web, 326 pages (no rows) | 261 → 30 |
+| Web, 246 pages (no rows) | 171 → 12 |
+| Web scenario, 16 pages | 11 → 0 |
+
+What's left is links that point up, which stay straight, and maps without builder rows, where dagre doesn't put cards on a grid, so the gaps aren't clear lanes. Steps 3.7 to 3.9 give those maps structure.
+
+Layout tests: a new universal check, "forward links don't run through other cards", passes on every fixture. Before this step it failed on five of them. 25 known gaps remain across the test suites.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.
@@ -376,6 +402,6 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 ## Decisions to confirm with the maintainer
 
 1. ~~**Stable layout** (Phase 2).~~ Decided: keep the layout fixed, with an optional Close gaps button. Built.
-2. **Hide secondary edges by default** (Phase 3.6). Back, global and cross-column edges show on focus, hover or toggle. Recommended.
+2. ~~**Hide secondary edges by default** (Phase 3.6).~~ Built: back, global and cross-column edges show on hover, focus or the Show all links toggle.
 3. ~~**Cropped card screenshots** (Phase 3.4).~~ Built: cards show the top of the page, and the side panel shows the whole page.
 4. **Shelve unreachable screens** (Phase 3.8), and drop preview hosts from the map entirely.

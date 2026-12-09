@@ -41,6 +41,7 @@ const COLUMNS = [
   ["upwardForwardEdges", "upward", "lower"],
   ["splitRankGroups", "split", "lower"],
   ["forwardCrossings", "cross", "lower"],
+  ["edgesThroughCards", "thru", "lower"],
   ["parentOffset", "offset", "lower"],
   ["spineStraightness", "spine", "higher"],
   ["canvasArea", "area", "lower"],
@@ -126,7 +127,7 @@ async function main() {
         viewport: runtime.viewport || undefined,
       };
       const positions = args.viewer ? await measureLayout(graph, opts) : layoutPositions(graph, opts);
-      results[map.name] = computeLayoutMetrics(graph, positions);
+      results[map.name] = computeLayoutMetrics(graph, positions, opts);
       if (reranked) results[map.name].reranked = true;
     }
   } finally {
@@ -146,7 +147,8 @@ async function main() {
   rows.forEach((r) => console.log(line(r)));
   console.log(
     "\nupward = forward links drawn upward or flat; split = builder rows drawn on different rows;" +
-      "\ncross = crossings between forward links; offset = mean distance from primary parent (card widths);" +
+      "\ncross = crossings between forward links; thru = forward links drawn through another card;" +
+      "\noffset = mean distance from primary parent (card widths);" +
       "\nspine = share of single-child chains drawn straight down. ✓ better / ✗ worse than --compare.",
   );
   if (args.rerank) console.log("* rows and columns re-assigned with the current src/layout-ranks.js (--rerank).");

@@ -208,6 +208,7 @@ function renderMapShell({
         <button id="toggle-thumbnail" type="button" onclick="toggleThumbnail()" aria-pressed="false" style="display:none">Show thumbnails</button>
         <button id="toggle-screenshots" type="button" onclick="toggleScreenshots()" aria-pressed="false" style="display:none">Hide screenshots</button>
         <button id="toggle-labels" type="button" aria-pressed="true">Hide labels</button>
+        <button id="toggle-all-links" type="button" aria-pressed="false" title="Back links, links between columns and global navigation are hidden until you point at or focus a page. Show them all.">Show all links</button>
         <label id="toggle-global-nav-label" style="display:none"><input type="checkbox" id="toggle-global-nav"> Global nav</label>
         <label class="visually-hidden" for="provenance-filter" id="provenance-filter-label">Filter by provenance</label>
         <select id="provenance-filter" style="display:none">
@@ -904,6 +905,12 @@ body {
   transition: opacity 0.15s;
 }
 
+/* Secondary links (back, cross-column, global) are hidden until a page they
+ * touch is hovered or focused, or "Show all links" is on. */
+.edge-group--secondary { display: none; }
+.edge-group--secondary.edge-group--revealed,
+.show-all-links .edge-group--secondary { display: inline; }
+
 .edge-path--form        { stroke: var(--edge-form); stroke-width: 2; opacity: 0.85; }
 .edge-path--link        { stroke: var(--edge-link); stroke-width: 1.2; opacity: 0.75; }
 .edge-path--conditional { stroke: var(--edge-conditional); stroke-width: 1; stroke-dasharray: 6,3; opacity: 0.7; }
@@ -1568,6 +1575,7 @@ function generateViewerJs() {
   let layoutNodes = {};
   let layoutEdges = [];
   let showLabels = true;
+  let showAllLinks = false;
   let thumbnailMode = false; // false = one screen per card, true = compact thumbnail
   let hideScreenshots = false;
   let hubFilter = '';
@@ -1590,6 +1598,14 @@ function generateViewerJs() {
   // Persist view mode preference (not scoped to generation — user preference)
   const viewModeKey = 'flowmap-viewmode-' + location.pathname;
   try { thumbnailMode = localStorage.getItem(viewModeKey) === 'thumbnail'; } catch(e) {}
+  const allLinksKey = 'flowmap-all-links-' + location.pathname;
+  try { showAllLinks = localStorage.getItem(allLinksKey) === '1'; } catch(e) {}
+  svg.classList.toggle('show-all-links', showAllLinks);
+  {
+    const btn = document.getElementById('toggle-all-links');
+    btn.setAttribute('aria-pressed', String(showAllLinks));
+    btn.textContent = showAllLinks ? 'Show main links' : 'Show all links';
+  }
 
   // Hidden nodes (viewer-time exclusion, persisted in localStorage).
   // Storage key is keyed on pathname only — NOT on storageSuffix — so hidden
@@ -2108,8 +2124,10 @@ function generateViewerJs() {
       edgeGroup.setAttribute('class', 'edge-group');
       edgeGroup.dataset.source = edge.source;
       edgeGroup.dataset.target = edge.target;
+      edgeGroup.dataset.edgeClass = edge.edgeClass || 'forward';
+      if (isSecondaryEdge(edge)) edgeGroup.classList.add('edge-group--secondary');
 
-      // Build orthogonal path with rounded corners from points
+      // Elbow lines with rounded corners for forward links, straight otherwise
       const points = edge.points;
       const d = buildOrthogonalPath(points);
 
@@ -2127,7 +2145,7 @@ function generateViewerJs() {
 
       // Edge label
       if (showLabels && edge.label && edge.type !== 'back') {
-        const midPoint = points[Math.floor(points.length / 2)];
+        const midPoint = QuiverLayout.labelPoint(points);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', midPoint.x);
         text.setAttribute('y', midPoint.y - 6);
@@ -2139,7 +2157,7 @@ function generateViewerJs() {
 
       // Condition label
       if (showLabels && edge.condition) {
-        const midPoint = points[Math.floor(points.length / 2)];
+        const midPoint = QuiverLayout.labelPoint(points);
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', midPoint.x);
         text.setAttribute('y', midPoint.y + 10);
@@ -2558,6 +2576,16 @@ function generateViewerJs() {
     render();
   });
 
+  document.getElementById('toggle-all-links').addEventListener('click', () => {
+    showAllLinks = !showAllLinks;
+    const btn = document.getElementById('toggle-all-links');
+    btn.setAttribute('aria-pressed', String(showAllLinks));
+    btn.textContent = showAllLinks ? 'Show main links' : 'Show all links';
+    try { localStorage.setItem(allLinksKey, showAllLinks ? '1' : '0'); } catch(e) {}
+    svg.classList.toggle('show-all-links', showAllLinks);
+    announceStatus(showAllLinks ? 'Showing all links.' : 'Showing main links. Point at or focus a page to see its other links.');
+  });
+
   document.getElementById('close-gaps-btn').addEventListener('click', () => {
     closeGaps = !closeGaps;
     render();
@@ -2643,6 +2671,7 @@ function generateViewerJs() {
     document.querySelectorAll('.edge-group').forEach(eg => {
       if (eg.dataset.source === nodeId || eg.dataset.target === nodeId) {
         eg.style.opacity = '1';
+        eg.classList.add('edge-group--revealed');
         connectedNodes.add(eg.dataset.source);
         connectedNodes.add(eg.dataset.target);
       } else {
@@ -2656,7 +2685,10 @@ function generateViewerJs() {
   }
 
   function clearHighlight() {
-    document.querySelectorAll('.edge-group').forEach(eg => { eg.style.opacity = ''; });
+    document.querySelectorAll('.edge-group').forEach(eg => {
+      eg.style.opacity = '';
+      eg.classList.remove('edge-group--revealed');
+    });
     document.querySelectorAll('.node-group').forEach(ng => { ng.style.opacity = ''; });
   }
 
@@ -3403,43 +3435,50 @@ function generateViewerJs() {
 
   // Edge geometry helpers
 
-  // Build a straight SVG path string from two points.
+  // SVG path through the points, with rounded corners where an elbow line
+  // turns.
   function buildOrthogonalPath(points) {
     if (!points || points.length === 0) return '';
-    if (points.length === 1) return 'M ' + points[0].x + ' ' + points[0].y;
-    const p0 = points[0], p1 = points[points.length - 1];
-    return 'M ' + p0.x + ' ' + p0.y + ' L ' + p1.x + ' ' + p1.y;
+    let d = 'M ' + points[0].x + ' ' + points[0].y;
+    for (let i = 1; i < points.length - 1; i++) {
+      const prev = points[i - 1], at = points[i], next = points[i + 1];
+      const lenIn = Math.hypot(at.x - prev.x, at.y - prev.y);
+      const lenOut = Math.hypot(next.x - at.x, next.y - at.y);
+      const r = Math.min(6, lenIn / 2, lenOut / 2);
+      if (r < 0.5) { d += ' L ' + at.x + ' ' + at.y; continue; }
+      const inX = at.x - (at.x - prev.x) / lenIn * r, inY = at.y - (at.y - prev.y) / lenIn * r;
+      const outX = at.x + (next.x - at.x) / lenOut * r, outY = at.y + (next.y - at.y) / lenOut * r;
+      d += ' L ' + inX + ' ' + inY + ' Q ' + at.x + ' ' + at.y + ' ' + outX + ' ' + outY;
+    }
+    const last = points[points.length - 1];
+    return d + ' L ' + last.x + ' ' + last.y;
   }
 
-
-  const getEdgePoint = QuiverLayout.getEdgePoint;
-
-  // Straight border-to-border line (used for manually repositioned nodes).
-  function computeStraightEdge(sourceId, targetId) {
-    const s = layoutNodes[sourceId];
-    const t = layoutNodes[targetId];
-    if (!s || !t) return [{ x: 0, y: 0 }, { x: 0, y: 0 }];
-    return [
-      getEdgePoint(s.x, s.y, s.width, s.height, t.x, t.y),
-      getEdgePoint(t.x, t.y, t.width, t.height, s.x, s.y),
-    ];
+  // Back links, links between columns and global navigation are secondary:
+  // hidden until a page they touch is hovered or focused. Global links the
+  // user asked for with the Global nav toggle are always shown.
+  function isSecondaryEdge(edge) {
+    const c = edge.edgeClass;
+    if (c === 'back' || c === 'cross-column') return true;
+    if (c === 'global') return !(edge.isGlobalNav && showGlobalNav);
+    return false;
   }
 
-
-
+  // Re-route the edges of a node that was dragged or nudged.
   function updateConnectedEdges(nodeId) {
+    const spacing = QuiverLayout.getSpacing({ hasScreenshots, hideScreenshots, thumbnailMode });
     document.querySelectorAll('.edge-group').forEach(eg => {
       if (eg.dataset.source !== nodeId && eg.dataset.target !== nodeId) return;
-      const pts = computeStraightEdge(eg.dataset.source, eg.dataset.target);
-      const d = 'M ' + pts[0].x + ' ' + pts[0].y + ' L ' + pts[1].x + ' ' + pts[1].y;
+      const pts = QuiverLayout.routeEdge(layoutNodes, {
+        source: eg.dataset.source, target: eg.dataset.target, edgeClass: eg.dataset.edgeClass,
+      }, spacing);
       const path = eg.querySelector('.edge-path');
-      if (path) path.setAttribute('d', d);
-      const midX = (pts[0].x + pts[1].x) / 2;
-      const midY = (pts[0].y + pts[1].y) / 2;
+      if (path) path.setAttribute('d', buildOrthogonalPath(pts));
+      const mid = QuiverLayout.labelPoint(pts);
       const lbl = eg.querySelector('.edge-label');
-      if (lbl) { lbl.setAttribute('x', midX); lbl.setAttribute('y', midY - 6); }
+      if (lbl) { lbl.setAttribute('x', mid.x); lbl.setAttribute('y', mid.y - 6); }
       const cLbl = eg.querySelector('.edge-condition-label');
-      if (cLbl) { cLbl.setAttribute('x', midX); cLbl.setAttribute('y', midY + 10); }
+      if (cLbl) { cLbl.setAttribute('x', mid.x); cLbl.setAttribute('y', mid.y + 10); }
     });
   }
 

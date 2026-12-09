@@ -18,9 +18,12 @@
  * that doesn't land on a column's start node (links into another column's
  * root are expected to point sideways or up). Each node's primary parent
  * comes from the same classification.
+ *
+ * `edgesThroughCards` routes each forward-class edge the way the viewer draws
+ * it (routeEdge), so it needs the card options the layout used, for the gaps.
  */
 
-const { classifyEdges } = require("./index");
+const { classifyEdges, routeEdge, getSpacing } = require("./index");
 
 function classifyForwardEdges(graph) {
   const { classes, primaryParent } = classifyEdges(graph);
@@ -55,14 +58,30 @@ function segmentsCross(p1, p2, p3, p4) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
+// Does the segment p→q pass through the inside of box b (shrunk by 1px, so
+// touching an edge doesn't count)? Liang–Barsky clipping.
+function segmentHitsBox(p, q, b) {
+  const x0 = b.x + 1, x1 = b.x + b.w - 1, y0 = b.y + 1, y1 = b.y + b.h - 1;
+  const dx = q.x - p.x, dy = q.y - p.y;
+  let t0 = 0, t1 = 1;
+  for (const [pk, qk] of [[-dx, p.x - x0], [dx, x1 - p.x], [-dy, p.y - y0], [dy, y1 - p.y]]) {
+    if (pk === 0) { if (qk < 0) return false; continue; }
+    const r = qk / pk;
+    if (pk < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return t0 < t1;
+}
+
 const round = (n, dp = 3) => (Number.isFinite(n) ? Math.round(n * 10 ** dp) / 10 ** dp : n);
 
 /**
  * @param {{nodes: Array, edges: Array}} graph
  * @param {Object<string, {x:number,y:number,w:number,h:number}>} positions
+ * @param {Object} [options] the card options given to the layout (hasScreenshots, …)
  * @returns {Object} metrics (see docs/plans/reliability-and-layout.md, Phase 1.2)
  */
-function computeLayoutMetrics(graph, positions) {
+function computeLayoutMetrics(graph, positions, options = {}) {
   const placed = graph.nodes.filter((n) => positions[n.id]);
   const box = (id) => positions[id];
   const { forward, primaryParent } = classifyForwardEdges(graph);
@@ -140,6 +159,31 @@ function computeLayoutMetrics(graph, positions) {
   let edgeLength = 0;
   for (const s of segs) edgeLength += Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
 
+  // Forward links (class forward: the ones the viewer shows by default) whose
+  // drawn line runs through a card other than its own two ends.
+  const { classes } = classifyEdges(graph);
+  const centred = {};
+  for (const n of placed) {
+    const b = box(n.id);
+    centred[n.id] = { x: b.x + b.w / 2, y: b.y + b.h / 2, width: b.w, height: b.h };
+  }
+  const spacing = getSpacing(options);
+  const drawnSeen = new Set();
+  let edgesThroughCards = 0;
+  graph.edges.forEach((e, i) => {
+    if (classes[i] !== "forward" || !box(e.source) || !box(e.target)) return;
+    const key = `${e.source}\u0000${e.target}`;
+    if (drawnSeen.has(key)) return;
+    drawnSeen.add(key);
+    const pts = routeEdge(centred, { ...e, edgeClass: classes[i] }, spacing);
+    const hit = placed.some((n) => {
+      if (n.id === e.source || n.id === e.target) return false;
+      for (let k = 1; k < pts.length; k++) if (segmentHitsBox(pts[k - 1], pts[k], box(n.id))) return true;
+      return false;
+    });
+    if (hit) edgesThroughCards++;
+  });
+
   // Canvas extent.
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const n of placed) {
@@ -162,6 +206,7 @@ function computeLayoutMetrics(graph, positions) {
     splitRankGroups,
     rankGroups: groups.size,
     forwardCrossings,
+    edgesThroughCards,
     parentOffset: round(parentOffset),
     spineStraightness: round(spineStraightness),
     edgeLength: Math.round(edgeLength),

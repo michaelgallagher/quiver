@@ -23,6 +23,7 @@ The tool generates an interactive HTML viewer for each map. Open `index.html` in
 
 - **Filter by hub**: show only pages in a specific section
 - **Toggle labels**: show/hide edge labels and conditions
+- **Show all links**: back links, links between columns and global navigation links are hidden by default. Point at or focus a page to see its own; this toggle shows them all, and is remembered per map
 - **Toggle global nav**: show/hide global navigation edges (hidden by default in scenario mode)
 - **Provenance filter**: filter edges by source â€” runtime only, static only, or both
 - **Show/hide screenshots**: toggle between screenshot view and compact node view
@@ -62,6 +63,8 @@ Stale entries for node IDs that no longer exist in the current graph are inert â
 Layout lives in [`src/layout/index.js`](../src/layout/index.js). The viewer loads it as `layout.js`, and the tests and `scripts/layout-report.js` call the same code in Node. The layout has three branches depending on what metadata the graph carries:
 
 Every card in a map is the same size. With screenshots, the image area has the shape of the map's viewport, and each screenshot is cropped to its top-left corner, which is what the device shows before scrolling. The side panel shows the whole page. A long scrolling page no longer makes its row taller than the others.
+
+Links are drawn the way a person would draw them. A forward link (one that's part of a journey) runs as an elbow line through the gaps between cards: down from its parent, across, and down into the top of its child, so a parent's children hang off one shared line. A link that skips rows runs down the gap beside its target instead of through the cards in between, and a link between two cards on the same row goes over the top. Each label sits above the card it points to. Back links, links between columns and global navigation are straight lines, hidden until you point at or focus a page they touch, or turn on **Show all links**. Global navigation links also show when the **Global nav** toggle is on.
 
 Cards with full screenshots get wider gaps (32px between cards, 70px between rows, 80px between columns) than label-only cards and thumbnails (15, 50 and 60px).
 

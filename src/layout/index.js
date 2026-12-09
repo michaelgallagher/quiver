@@ -110,6 +110,61 @@
     ];
   }
 
+  // Points for a drawn edge. Forward links that point down run as elbow
+  // (orthogonal) lines through the gaps between cards: down from the bottom
+  // of the source, across, and down into the top of the target. A link that
+  // skips rows drops into the gap below its source, runs down the gap beside
+  // its target, and crosses over in the gap above it, so it doesn't run
+  // through the cards in between. A forward link between two cards on the same
+  // row goes over the top, through the gap above the row. Every other link is
+  // a straight line.
+  function routeEdge(nodes, edge, spacing) {
+    const s = nodes[edge.source];
+    const t = nodes[edge.target];
+    if (!s || !t) return [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+    const sBottom = s.y + s.height / 2;
+    const tTop = t.y - t.height / 2;
+    if (edge.edgeClass !== "forward") return straightEdge(nodes, edge.source, edge.target);
+    // Two cards on the same row: over the top, through the gap above the row.
+    const sTop = s.y - s.height / 2;
+    if (Math.abs(sTop - tTop) < 1 && Math.abs(s.x - t.x) >= 0.5) {
+      const overY = Math.min(sTop, tTop) - spacing.rank / 2;
+      return [
+        { x: s.x, y: sTop }, { x: s.x, y: overY },
+        { x: t.x, y: overY }, { x: t.x, y: tTop },
+      ];
+    }
+    if (tTop - sBottom < 1) return straightEdge(nodes, edge.source, edge.target);
+    const aligned = Math.abs(s.x - t.x) < 0.5;
+    if (tTop - sBottom <= spacing.rank + 1) {
+      if (aligned) return [{ x: s.x, y: sBottom }, { x: s.x, y: tTop }];
+      const midY = sBottom + (tTop - sBottom) / 2;
+      return [
+        { x: s.x, y: sBottom }, { x: s.x, y: midY },
+        { x: t.x, y: midY }, { x: t.x, y: tTop },
+      ];
+    }
+    const side = t.x < s.x ? 1 : -1;
+    const channelX = t.x + side * (t.width / 2 + spacing.node / 2);
+    const belowSource = sBottom + spacing.rank / 2;
+    const aboveTarget = tTop - spacing.rank / 2;
+    return [
+      { x: s.x, y: sBottom }, { x: s.x, y: belowSource },
+      { x: channelX, y: belowSource }, { x: channelX, y: aboveTarget },
+      { x: t.x, y: aboveTarget }, { x: t.x, y: tTop },
+    ];
+  }
+
+  // Where to put an edge's label. On an elbow line, the corner above its
+  // target, so labels of links that share a line from one parent sit over
+  // their own cards instead of piling up. On a straight line, the middle.
+  function labelPoint(points) {
+    if (!points || points.length === 0) return { x: 0, y: 0 };
+    if (points.length > 2) return points[points.length - 2];
+    const a = points[0], b = points[points.length - 1];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
   /**
    * Classify every edge from the graph alone (no positions):
    *
@@ -281,7 +336,8 @@
       const at = base.nodes[id] || shown.nodes[id];
       nodes[id] = { ...shown.nodes[id], x: at.x, y: at.y };
     }
-    const edges = shown.edges.map((e) => ({ ...e, points: straightEdge(nodes, e.source, e.target) }));
+    const spacing = getSpacing(opts);
+    const edges = shown.edges.map((e) => ({ ...e, points: routeEdge(nodes, e, spacing) }));
     return { nodes, edges, graph: shown.graph };
   }
 
@@ -921,21 +977,21 @@
     });
 
 
-    // Tag each drawn edge with its class so the viewer can style or hide
-    // secondary links (plan Phase 3.6). Nothing uses the tag yet.
+    // Tag each drawn edge with its class, which decides how it's routed and
+    // whether the viewer shows it by default (secondary links are hidden).
     const { classes } = classifyEdges(graph);
     const classByPair = new Map();
     graph.edges.forEach((e, i) => {
       const k = e.source + "\u0000" + e.target;
       if (!classByPair.has(k)) classByPair.set(k, classes[i]);
     });
-    layoutEdges = layoutEdges.map((e) => ({
-      ...e,
-      edgeClass: classByPair.get(e.source + "\u0000" + e.target) || "forward",
-    }));
+    layoutEdges = layoutEdges.map((e) => {
+      const tagged = { ...e, edgeClass: classByPair.get(e.source + "\u0000" + e.target) || "forward" };
+      return { ...tagged, points: routeEdge(layoutNodes, tagged, spacing) };
+    });
 
     return { nodes: layoutNodes, edges: layoutEdges, graph: g };
   }
 
-  return { layout, classifyEdges, getNodeDims, cardRatio, getSpacing, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
+  return { layout, classifyEdges, routeEdge, labelPoint, getNodeDims, cardRatio, getSpacing, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
 });

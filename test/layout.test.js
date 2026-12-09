@@ -20,6 +20,7 @@ const UNIVERSAL = {
   "forward links point down": ({ m }) => assert.equal(m.upwardForwardEdges, 0),
   "builder rows are kept": ({ m }) => assert.equal(m.splitRankGroups, 0),
   "forward links don't cross": ({ m }) => assert.equal(m.forwardCrossings, 0),
+  "forward links don't run through other cards": ({ m }) => assert.equal(m.edgesThroughCards, 0),
   "same graph in a different order gives the same layout": ({ fixture, pos }) => {
     const g = fixture.build();
     const shuffled = { nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() };
@@ -157,7 +158,7 @@ for (const [name, fixture] of Object.entries(FIXTURES)) {
   test(`layout: ${name}`, async (t) => {
     const graph = fixture.build();
     const pos = layoutPositions(graph, fixture.options || {});
-    const m = computeLayoutMetrics(graph, pos);
+    const m = computeLayoutMetrics(graph, pos, fixture.options || {});
     const ctx = { fixture, graph, pos, m };
     const checks = { ...UNIVERSAL, ...(SPECIFIC[name] || {}) };
     for (const [check, fn] of Object.entries(checks)) {
