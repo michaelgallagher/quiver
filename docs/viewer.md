@@ -66,6 +66,8 @@ Every card in a map is the same size. With screenshots, the image area has the s
 
 Links are drawn the way a person would draw them. A forward link (one that's part of a journey) runs as an elbow line through the gaps between cards: down from its parent, across, and down into the top of its child, so a parent's children hang off one shared line. A link that skips rows runs down the gap beside its target instead of through the cards in between, and a link between two cards on the same row goes over the top. Each label sits above the card it points to. Back links, links between columns and global navigation are straight lines, hidden until you point at or focus a page they touch, or turn on **Show all links**. Global navigation links also show when the **Global nav** toggle is on.
 
+The layout doesn't depend on the order of pages and links in `graph-data.json`: shuffling them gives the same map. The order of links on one page does count, because a page's first link continues the line straight down.
+
 Cards with full screenshots get wider gaps (32px between cards, 70px between rows, 80px between columns) than label-only cards and thumbnails (15, 50 and 60px).
 
 ### With subgraph owners — column-packed

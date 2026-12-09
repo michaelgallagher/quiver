@@ -11,6 +11,37 @@ const { layoutPositions } = require("../src/layout/positions");
 const { computeLayoutMetrics } = require("../src/layout/metrics");
 const { layout } = require("../src/layout");
 
+// Seeded shuffles for the determinism check (plan Phase 3.10).
+function seeded(seed) {
+  let state = seed;
+  return () => {
+    state = (state * 1103515245 + 12345) & 0x7fffffff;
+    return state / 0x7fffffff;
+  };
+}
+function shuffle(list, random) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+// Shuffle, then put each source's links back in their original order.
+function shuffleKeepingLinkOrder(edges, random) {
+  const bySource = new Map();
+  for (const e of edges) {
+    if (!bySource.has(e.source)) bySource.set(e.source, []);
+    bySource.get(e.source).push(e);
+  }
+  const next = new Map();
+  return shuffle(edges, random).map((e) => {
+    const i = next.get(e.source) || 0;
+    next.set(e.source, i + 1);
+    return bySource.get(e.source)[i];
+  });
+}
+
 const cx = (b) => b.x + b.w / 2;
 const cy = (b) => b.y + b.h / 2;
 
@@ -22,11 +53,16 @@ const UNIVERSAL = {
   "builder rows are kept": ({ m }) => assert.equal(m.splitRankGroups, 0),
   "forward links don't cross": ({ m }) => assert.equal(m.forwardCrossings, 0),
   "forward links don't run through other cards": ({ m }) => assert.equal(m.edgesThroughCards, 0),
+  // Shuffles nodes, and edges apart from each page's own link order: that
+  // order is real information (a page's first link continues the line down),
+  // so it's kept. Two different shuffles, with fixed seeds.
   "same graph in a different order gives the same layout": ({ fixture, pos }) => {
     const g = fixture.build();
-    const shuffled = { nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() };
-    const again = layoutPositions(shuffled, fixture.options || {});
-    assert.deepEqual(again, pos);
+    for (const seed of [1, 2]) {
+      const random = seeded(seed);
+      const shuffled = { nodes: shuffle(g.nodes, random), edges: shuffleKeepingLinkOrder(g.edges, random) };
+      assert.deepEqual(layoutPositions(shuffled, fixture.options || {}), pos, `seed ${seed}`);
+    }
   },
 };
 
@@ -146,16 +182,7 @@ const SPECIFIC = {
 
 // Checks the current layout fails, with the reason. Key: "<fixture> / <check>".
 const KNOWN_GAPS = {
-  "tab-app / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "tall-screenshot / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "long-list / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "revisited-row / forward links point down": "scenario rows can put a step beside the step before it",
-  "revisited-row / same graph in a different order gives the same layout": "layout depends on node and edge order",
 };
 
 for (const [name, fixture] of Object.entries(FIXTURES)) {

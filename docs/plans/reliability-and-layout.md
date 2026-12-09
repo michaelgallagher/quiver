@@ -411,6 +411,23 @@ What's not better: both maps are now one long band of columns, wider relative to
 
 Tests: a new `test/web-sections.test.js` (9 tests) covers the root column, splitting by subfolder (and not when few pages sit in subfolders), folding one-page sections, the entry-page choice, unlinked pages staying in the column a row down and wrapping into a grid, maps with structure left alone, and the input graph left unchanged. The static-sections fixture now goes through `assignSectionColumns` as the viewer build does, which clears its "each URL section is its own column" known gap. 19 known gaps remain. The "Virtual subgraph-owner inference for web static maps" entry in `future-ideas.md` is marked replaced.
 
+**3.10 Determinism test (2026-12-09).** The determinism check now shuffles each fixture twice, with fixed seeds, and asserts identical positions. Before, it only reversed the arrays.
+
+It shuffles nodes freely, but keeps each page's own links in their original order. That order is real information: sibling order follows it, so a page's first link continues the line down. A shuffle that reorders one page's links is a different map, and gives a different layout on purpose. Links from different pages can be in any order.
+
+Two things were order-dependent:
+
+- The positions object's key order followed the node array. `deepEqual` doesn't compare key order, so this didn't matter, but an early probe that compared JSON strings flagged every fixture.
+- Dagre. It was given nodes and edges in array order, and its result depends on that order. It now gets nodes by visit order, then id, and edges grouped by source in that node order, each source keeping its own link order. Edge ids and the returned arrays are unchanged. This affects maps laid out by dagre: scenario maps, and the per-start passes for web maps with several `--from` pages.
+
+The row and column assignment (`assignSubgraphLayout`, re-run through `rerank` on shuffled fixtures, and `assignSectionColumns`) was already order-independent. A new test in `test/web-sections.test.js` covers the section columns.
+
+Tests: the determinism check passes on all 12 fixtures, which clears 9 known gaps. On the old layout code it fails on revisited-row. With these seeds scenario-visits happened to pass, although 13 of 20 random node shuffles changed it. 10 known gaps remain in the suite. One of them is a layout fixture gap, "revisited-row / forward links point down": scenario rows can put a step beside the step before it.
+
+Real maps: native and section-column maps are unchanged. Six dagre-laid scenario and web maps move slightly, because dagre now sees a different order. For example, nhsapp-nav: crossings 21 → 24, area 15.1M → 13.2M. breast-screening: crossings 2 → 0. Two small recordings grow by 0.2–0.3M.
+
+*Where Phase 3 stands.* All layout fixtures pass except the revisited-row gap above. The two static web maps are wide for their height (see 3.9). The "maps look hand-drawn" check is the maintainer's.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

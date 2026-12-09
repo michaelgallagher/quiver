@@ -106,3 +106,17 @@ test("the input graph isn't changed", () => {
   assert.equal(g.nodes[0].isStartNode, undefined);
   assert.equal(g.nodes[0].section, undefined);
 });
+
+test("section columns don't depend on node or edge order", () => {
+  const specs = [
+    "/apply/start>/apply/name", "/apply/name>/apply/check", "/account/home>/account/edit",
+    "/account/home>/apply/start", "/help/index>/help/faq",
+  ];
+  const sig = (g) => JSON.stringify(g.nodes
+    .map((n) => [n.id, n.section, n.subgraphOwner, n.layoutRank, n.isStartNode, n.startOrder])
+    .sort());
+  const forward = assignSectionColumns(graphFrom(specs, ["/help/old"])).graph;
+  const reversed = graphFrom([...specs].reverse(), ["/help/old"]);
+  reversed.nodes.reverse();
+  assert.equal(sig(assignSectionColumns(reversed).graph), sig(forward));
+});

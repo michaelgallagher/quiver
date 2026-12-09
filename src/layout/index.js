@@ -282,6 +282,26 @@
     return { classes, primaryParent };
   }
 
+  // Dagre's result depends on the order nodes and edges are added, so they
+  // go in a fixed order that doesn't depend on the arrays' order (plan Phase
+  // 3.10): nodes by visit order, then id; edges grouped by source in that
+  // order, each source keeping its own link order (the order of links on a
+  // page is real information, and sibling order follows it).
+  const byIdOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  function canonicalNodes(nodes) {
+    return [...nodes].sort((a, b) =>
+      (a.visitOrder ?? Infinity) - (b.visitOrder ?? Infinity) || byIdOrder(a.id, b.id));
+  }
+  function canonicalEdges(edges, nodes) {
+    const index = new Map(canonicalNodes(nodes).map((n, i) => [n.id, i]));
+    return edges
+      .map((e, i) => ({ e, i }))
+      .sort((a, b) =>
+        (index.get(a.e.source) ?? Infinity) - (index.get(b.e.source) ?? Infinity)
+        || byIdOrder(a.e.source, b.e.source)
+        || a.i - b.i);
+  }
+
   // The shelf for screens no start screen reaches: a labelled box around
   // those cards. `ids` are the shelf's nodes; only those in `nodes` count.
   const SHELF_LABEL = "Not reachable from a start screen";
@@ -405,7 +425,7 @@
 
     const filteredNodeIds = new Set(filteredNodes.map(n => n.id));
 
-    filteredNodes.forEach(node => {
+    canonicalNodes(filteredNodes).forEach(node => {
       const { w, h } = getNodeDimsFor(node);
       g.setNode(node.id, { width: w, height: h, ...node });
     });
@@ -459,8 +479,9 @@
       return true;
     });
 
-    filteredEdges.forEach((edge, i) => {
-      g.setEdge(edge.source, edge.target, { ...edge, id: 'edge-' + i });
+    const edgeIndex = new Map(filteredEdges.map((e, i) => [e, i]));
+    canonicalEdges(filteredEdges, filteredNodes).forEach(({ e: edge }) => {
+      g.setEdge(edge.source, edge.target, { ...edge, id: 'edge-' + edgeIndex.get(edge) });
     });
 
     // Add virtual root to pin start nodes to the top rank.
@@ -923,14 +944,12 @@
           sg.setDefaultEdgeLabel(() => ({}));
 
           // Add this subgraph's nodes with their current dimensions
-          nodeIds.forEach(id => {
-            const n = layoutNodes[id];
-            if (!n) return;
-            sg.setNode(id, { width: n.width, height: n.height });
+          canonicalNodes([...nodeIds].map(id => layoutNodes[id]).filter(Boolean)).forEach(n => {
+            sg.setNode(n.id, { width: n.width, height: n.height });
           });
 
           // Add only edges where both endpoints are in this subgraph
-          graph.edges.forEach((e, i) => {
+          canonicalEdges(graph.edges, graph.nodes).forEach(({ e, i }) => {
             if (!nodeIdSet.has(e.source) || !nodeIdSet.has(e.target)) return;
             if (e.type === 'nav') return;
             if (e.isGlobalNav && !showGlobalNav) return;
