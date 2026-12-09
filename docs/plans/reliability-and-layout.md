@@ -549,7 +549,7 @@ The plan on the prototype gives the prescription flow's Steps 3–6 their own ro
 
 *On the simulator*, the prototype built with the injected code and all 28 routes captured. Steps 2–6 came out as five different, correct screens, which meets the design doc's acceptance criterion. The source was restored afterwards. Two older bugs surfaced and were fixed on the way: the project finder picked an empty `.xcodeproj` folder, and the value synthesizer treated a struct that starts with a nested type as having no properties.
 
-*Found, not fixed here.* The prototype has been reworked since the saved 91-screen map. Today's parse finds 109 screens, but only 28 routes, so 25 are captured and 72 have no route. 18 of those were captured in the old map, and 23 have no incoming link at all. Most are new "story journey" screens and screens behind the design system's home menu. This is a parser coverage gap, separate from deep flows. It's worth its own look, and the coverage summary now makes it visible.
+*Found, not fixed here.* The prototype has been reworked since the saved 91-screen map. Today's parse finds 109 screens, but only 28 routes, so 25 are captured and 72 have no route. 18 of those were captured in the old map, and 23 have no incoming link at all. This is a parser coverage gap, separate from deep flows. It was taken up in 4.6.
 
 Tests: `test/swift-deep-flow.test.js` (6 tests). 249 tests: 242 pass, 7 known gaps, 0 fail.
 
@@ -561,7 +561,22 @@ On the Android prototype (parsed only, no build or device run), 12 of 38 screens
 
 Tests: two more in `test/capture-status.test.js`, for which parameters count as guessed (not overrides or ViewModel samples), and for coverage counting a guessed capture. 251 tests: 244 pass, 7 known gaps, 0 fail.
 
-**Phase 4 status.** Steps 1–5 are done. Of the "done when" criteria: every map reports coverage, and every screen without a screenshot has a reason. On the iOS demo the prescription sheet flow is captured, Steps 2–6. Left open: the web prototype's remaining redirects, which need per-page setup, and the iOS parser coverage gap found in 4.4.
+**Phase 4 status.** Steps 1–5 are done. Of the "done when" criteria: every map reports coverage, and every screen without a screenshot has a reason. On the iOS demo the prescription sheet flow is captured, Steps 2–6. Left open: the web prototype's remaining redirects, which need per-page setup, and the iOS prototype's story journeys (see 4.6).
+
+**4.6 iOS route coverage (2026-12-09).** The gap found in 4.4 had six causes, all in the iOS fast path. None needed a new mechanism:
+
+- *A comment between a case and its view.* In the host's `switch`, `case .profile:` is followed by a comment line before `ProfileView()`. `collectCaseViews` now allows comment lines, so Profile and the sheets and pushes behind it have routes again.
+- *`.navigationDestination(item: $x) { x in … }` wasn't read.* `extractPushLinks` now treats every view built in that closure as a push, which covers an `if`/`else` on the item. Appointments opens GP appointments this way.
+- *A feature folder called `Tests/` was skipped.* The source lookups ignored `**/*Tests*/**`, meant for test targets, so the prototype's test-results views couldn't be found. They now ignore `**/?*Tests/**` (`SWIFT_SOURCE_IGNORE`), which still skips `AppTests/` and `AppUITests/`.
+- *Pushes to views that can't be built.* A push whose view needs arguments Quiver can't make was still routed. It landed on `EmptyView` and could be saved as that screen. The main push branch now skips these, as the sub-host branch already did. `hasRequiredInitParams` now uses `viewRequiredParams`, which finds a view in another view's file. Without that, `AppointmentCategoryView(category:)` would have been called with no arguments. `viewRequiredParams` now treats an optional `var` as defaulting to nil, and joins an attribute on its own line (`@Query(...)`) to the property below it.
+- *A deep-flow step taking a binding.* A step's argument is reused from the root's call by name only if it's the same kind. `ChangePharmacyView(flowData:)` takes `@Binding`, so it gets `.constant(PrescriptionFlowData())`, not the root's plain value.
+- *Sheets with `onDismiss:`.* For `.sheet(isPresented: $x, onDismiss: { … }) { Content() }`, the trigger code read the `onDismiss` closure as the content, so no trigger was injected. The route then saved the parent screen under the sheet's name. It now reads the whole call. A sheet route that still gets no trigger is dropped with the routes under it (`dropUnopenedSheetRoutes`), and the screen is reported as having no route rather than a wrong screenshot. The one left is `BeforeYouContinueView`, whose trigger needs a `TestType` value Quiver can't make.
+
+*On the simulator,* the iOS prototype went from 28 routes and 25 screenshots to 52 routes and 40 screenshots, all different and checked by eye. Two of the previous 25 were wrong copies of their parent (`BeforeYouContinueView` and `GetHelpFlowView`). It took three builds: the first failed on the binding step above, and the second exposed the `onDismiss` sheets. The prototype's source was restored after each run.
+
+*Still not covered: story journeys,* about 37 screens. The prototype opens them through its own registry, as `.storyJourneyCover($journeyID)` with a `JourneyID`, inside a story coordinator from the environment. That's a pattern specific to one prototype, not a SwiftUI one, so covering it needs a design decision, not a parser fix. The coverage summary lists them as having no route.
+
+Tests: `test/swift-route-coverage.test.js` (7 tests). 258 tests: 251 pass, 7 known gaps, 0 fail.
 
 ## Phase 5: faster native capture
 

@@ -487,6 +487,22 @@ function extractPushLinks(content, result) {
     const target = findFirstDestinationView(trailing.content);
     if (target) result.pushLinks.push({ target, label: findTriggerLabel(content, match[1]) });
   }
+
+  // .navigationDestination(item: $selected) { item in ... } — a push shown
+  // when an optional is set. The closure often switches on the item, so
+  // every view it builds is a destination:
+  //   if category == .gp { GPAppointmentsView() } else { CategoryView(category: category) }
+  const navDestItemRe = /\.navigationDestination\s*\(\s*item\s*:\s*\$(\w+)\s*\)/g;
+  while ((match = navDestItemRe.exec(content)) !== null) {
+    const trailing = nextTrailingClosure(content, match.index + match[0].length);
+    if (!trailing) continue;
+    const seen = new Set();
+    for (const m of trailing.content.matchAll(/\b([A-Z][A-Za-z0-9_]*View)\s*\(/g)) {
+      if (seen.has(m[1])) continue;
+      seen.add(m[1]);
+      result.pushLinks.push({ target: m[1], label: null });
+    }
+  }
 }
 
 // The closure that directly follows pos (only whitespace between), or null.

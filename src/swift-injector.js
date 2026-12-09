@@ -21,6 +21,11 @@ const path = require("path");
 const { globSync } = require("glob");
 const { braceMatchedBody, delegatedHelperBody } = require("./swift-nav-utils");
 
+// Test targets to leave out when looking for a view's source: folders such as
+// AppTests/ and AppUITests/. Not a folder named just Tests/, which in a
+// prototype is usually a feature area (test results), not a test target.
+const SWIFT_SOURCE_IGNORE = ["**/?*Tests/**", "**/Pods/**"];
+
 const SENTINEL = "// [quiver-injected]";
 
 // ---------------------------------------------------------------------------
@@ -38,7 +43,7 @@ function detectNavigationStackPattern(prototypePath) {
   const swiftFiles = globSync("**/*.swift", {
     cwd: prototypePath,
     absolute: true,
-    ignore: ["**/*Tests*/**", "**/Pods/**"],
+    ignore: SWIFT_SOURCE_IGNORE,
   });
 
   for (const f of swiftFiles) {
@@ -198,7 +203,11 @@ function buildRoutePlan(graph, caseMap, parsedViews, prototypePath, hostViewName
         if (!targetNode) continue;
 
         if (type === "link") {
-          // Push navigation — can address via String path
+          // Push navigation — can address via String path. Skip views we
+          // can't construct: the helper has no case for them, so the push
+          // would land on EmptyView and be captured as a blank screen.
+          if (hasRequiredInitParams(targetNode.id, parsedViews, prototypePath) &&
+              !synthesizeSwiftValue(targetNode.id, prototypePath)) continue;
           const routeKey2 = targetNode.id;
           const fullRoute = `${prefix}/${routeKey2}`;
           pushRoutes.push({ routeKey: routeKey2, viewName: targetNode.id });
@@ -301,7 +310,7 @@ function viewOwnsNavigationStack(viewName, parsedViews, prototypePath) {
   let filePath = view && view.filePath;
   if (!filePath) {
     const candidates = globSync(`**/${viewName}.swift`, {
-      cwd: prototypePath, absolute: true, ignore: ["**/*Tests*/**", "**/Pods/**"],
+      cwd: prototypePath, absolute: true, ignore: SWIFT_SOURCE_IGNORE,
     });
     filePath = candidates[0] || null;
   }
@@ -326,7 +335,7 @@ function findNavigationHost(prototypePath) {
   const swiftFiles = globSync("**/*.swift", {
     cwd: prototypePath,
     absolute: true,
-    ignore: ["**/*Tests*/**", "**/Pods/**"],
+    ignore: SWIFT_SOURCE_IGNORE,
   });
 
   for (const filePath of swiftFiles) {
@@ -380,7 +389,11 @@ function parseCaseMap(hostContent, enumType, prototypePath) {
  * (routeKey → viewName). Handles the case body being on the same or next line.
  */
 function collectCaseViews(switchBody, caseMap) {
-  const casePattern = /case\s+\.([a-z][A-Za-z0-9_]*):\s*\n?\s*([A-Z][A-Za-z0-9_]+)\s*\(/g;
+  // Comment lines may sit between the case and its view:
+  //   case .profile:
+  //       // Opened from the profile bar, so it closes rather than goes back.
+  //       ProfileView()
+  const casePattern = /case\s+\.([a-z][A-Za-z0-9_]*):\s*(?:\/\/[^\n]*\n\s*)*([A-Z][A-Za-z0-9_]+)\s*\(/g;
   let m;
   while ((m = casePattern.exec(switchBody)) !== null) {
     caseMap.set(m[1], m[2]);
@@ -650,6 +663,12 @@ ${cases}
 function hasRequiredInitParams(viewName, parsedViews, prototypePath) {
   if (!prototypePath) return false;
 
+  // The memberwise init's parameters, read from the view's own struct, in
+  // whichever file defines it. Null when that can't be told (an own init),
+  // which falls back to the line scan below.
+  const params = viewRequiredParams(viewName, parsedViews, prototypePath);
+  if (params) return params.length > 0;
+
   // Resolve the file path: parsedViews fast path, then glob fallback
   let filePath = null;
   const view = parsedViews && parsedViews.find((v) => v.viewName === viewName);
@@ -660,7 +679,7 @@ function hasRequiredInitParams(viewName, parsedViews, prototypePath) {
     const candidates = globSync(`**/${viewName}.swift`, {
       cwd: prototypePath,
       absolute: true,
-      ignore: ["**/*Tests*/**", "**/Pods/**"],
+      ignore: SWIFT_SOURCE_IGNORE,
     });
     if (candidates.length > 0) filePath = candidates[0];
   }
@@ -701,7 +720,7 @@ function injectAppSplashSkip(prototypePath, backup) {
   const swiftFiles = globSync("**/*.swift", {
     cwd: prototypePath,
     absolute: true,
-    ignore: ["**/*Tests*/**", "**/Pods/**"],
+    ignore: SWIFT_SOURCE_IGNORE,
   });
 
   for (const filePath of swiftFiles) {
@@ -777,6 +796,10 @@ function injectSheetTriggers(graph, viewMap, prototypePath, routePlan, backup) {
     byParent.get(sr.parentViewName).push(sr);
   }
 
+  // Sheet routes that got a working trigger. The rest are dropped at the end:
+  // launched, they'd show the parent, saved under the sheet's name.
+  const opened = new Set();
+
   for (const [parentViewName, sheetRoutes] of byParent) {
     const parsedView = viewMap.get(parentViewName);
     if (!parsedView || !parsedView.filePath) continue;
@@ -808,7 +831,26 @@ function injectSheetTriggers(graph, viewMap, prototypePath, routePlan, backup) {
     const injected = insertSheetTriggerTask(content, taskCode, parentViewName);
     backup(filePath, content);
     fs.writeFileSync(filePath, injected, "utf-8");
+    for (const t of triggers) {
+      if (t.kind === "bool" || t.synthesizedValue !== null) opened.add(t.routeFull);
+    }
   }
+
+  dropUnopenedSheetRoutes(routePlan, opened);
+}
+
+// Remove sheet routes with no trigger, and every route under them, from the
+// plan. Their screens are then reported as having no route.
+function dropUnopenedSheetRoutes(routePlan, opened) {
+  const dropped = routePlan.sheetRoutes.filter((r) => !opened.has(r.route)).map((r) => r.route);
+  if (dropped.length === 0) return;
+  const under = (route) => dropped.some((d) => route === d || route.startsWith(d + "/"));
+  routePlan.allRoutes = routePlan.allRoutes.filter((r) => !under(r.route));
+  routePlan.sheetRoutes = routePlan.sheetRoutes.filter((r) => opened.has(r.route));
+  if (routePlan.deepFlowHosts) {
+    for (const h of routePlan.deepFlowHosts) h.steps = h.steps.filter((st) => !under(st.route));
+  }
+  console.log(`   ${dropped.length} sheet route(s) left out: no way found to open them (${dropped.join(", ")})`);
 }
 
 /**
@@ -819,17 +861,20 @@ function injectSheetTriggers(graph, viewMap, prototypePath, routePlan, backup) {
 function resolveSheetStateVars(content, sheetRoutes) {
   const triggers = [];
 
+  // The rest of the .sheet( call from matchEnd: its arguments and its
+  // trailing closure. Not just the first closure, which may be onDismiss:
+  //   .sheet(isPresented: $x, onDismiss: { save() }) { SettingsView() }
   function extractClosureBody(content, matchEnd) {
-    let pos = matchEnd;
-    while (pos < content.length && content[pos] !== "{") pos++;
-    if (pos >= content.length) return null;
-    let depth = 0, end = pos;
-    while (end < content.length) {
-      if (content[end] === "{") depth++;
-      else if (content[end] === "}") { depth--; if (depth === 0) break; }
-      end++;
-    }
-    return content.slice(pos, end + 1);
+    const open = content.lastIndexOf("(", matchEnd);
+    const close = open < 0 ? -1 : closingBracket(content, open);
+    if (close < 0) return null;
+    const rest = content.slice(close + 1);
+    const skip = rest.search(/\S/);
+    if (skip === -1 || rest[skip] !== "{") return content.slice(open, close + 1);
+    const tStart = close + 1 + skip;
+    const tEnd = closingBracket(content, tStart);
+    if (tEnd < 0) return null;
+    return content.slice(open, tEnd + 1);
   }
 
   // Pass 1: isPresented: $boolVar
@@ -1147,11 +1192,11 @@ function viewFilePath(viewName, parsedViews, prototypePath) {
   if (view && view.filePath) return view.filePath;
   if (!prototypePath) return null;
   const direct = globSync(`**/${viewName}.swift`, {
-    cwd: prototypePath, absolute: true, ignore: ["**/*Tests*/**", "**/Pods/**"],
+    cwd: prototypePath, absolute: true, ignore: SWIFT_SOURCE_IGNORE,
   });
   if (direct.length > 0) return direct[0];
   const all = globSync("**/*.swift", {
-    cwd: prototypePath, absolute: true, ignore: ["**/*Tests*/**", "**/Pods/**"],
+    cwd: prototypePath, absolute: true, ignore: SWIFT_SOURCE_IGNORE,
   });
   const re = new RegExp(`\\bstruct\\s+${viewName}\\b`);
   return all.find((f) => re.test(fs.readFileSync(f, "utf-8"))) || null;
@@ -1276,9 +1321,20 @@ function viewRequiredParams(viewName, parsedViews, prototypePath) {
   }
   if (/\binit\s*[?!]?\s*\(/.test(flat)) return null;
 
-  const params = [];
+  // Statements, with an attribute on a line of its own joined to the
+  // declaration it belongs to:  @Query(sort: ...)\n private var rows: [Row]
+  const statements = [];
+  let pending = "";
   for (const raw of flat.split(/\n|;/)) {
     const line = raw.replace(/\/\/.*$/, "").trim();
+    if (!line) continue;
+    if (/^(?:@\w+(?:\([^)]*\))?\s*)+$/.test(line)) { pending += line + " "; continue; }
+    statements.push(pending + line);
+    pending = "";
+  }
+
+  const params = [];
+  for (const line of statements) {
     const decl = /^((?:@\w+(?:\([^)]*\))?\s+)*)((?:(?:private|fileprivate|public|internal|nonisolated|lazy|weak|static)\s+)*)(let|var)\s+(\w+)\s*:\s*(.+)$/.exec(line);
     if (!decl) continue;
     const [, attrs, mods, kind, name, rest] = decl;
@@ -1287,10 +1343,10 @@ function viewRequiredParams(viewName, parsedViews, prototypePath) {
     const wrapper = (/@(\w+)/.exec(attrs) || [])[1] || null;
     if (wrapper && NON_INIT_WRAPPERS.has(wrapper)) continue;
     const type = extractTopLevelType(rest);
-    const hasDefault = type !== rest.trim();
+    // A var of optional type defaults to nil, like an explicit default.
+    const hasDefault = type !== rest.trim() || (kind === "var" && /[?!]$/.test(type));
     if (hasDefault) continue; // optional in the memberwise init (or not in it)
     if (/\b(private|fileprivate)\b/.test(mods)) return null;
-    void kind;
     params.push({ name, type: wrapper === "Binding" ? `Binding<${type}>` : type });
   }
   return params;
@@ -1302,10 +1358,18 @@ function deepFlowInitCall(viewName, rootArgs, parsedViews, prototypePath) {
   const params = viewRequiredParams(viewName, parsedViews, prototypePath);
   if (!params) return null;
   const args = [];
+  const isBindingExpr = (v) => /^(\$|\.constant\(|Binding\s*[<(])/.test(v.trim());
   for (const { name, type } of params) {
+    const binding = /^Binding<(.+)>$/.exec(type);
     let value = rootArgs.has(name) ? rootArgs.get(name) : null;
+    // Reuse the root's argument only if it's the same kind: a step that
+    // takes @Binding var data can't be given the root's plain Data().
+    if (value !== null && isBindingExpr(value) !== Boolean(binding)) {
+      value = binding ? `.constant(${value})` : null;
+    }
     if (value === null) {
-      value = synthesizeSwiftValue(type.endsWith("?") ? type : type, prototypePath);
+      const inner = synthesizeSwiftValue(binding ? binding[1] : type, prototypePath);
+      value = inner === null ? null : binding ? `.constant(${inner})` : inner;
     }
     if (value === null) return null;
     args.push(`${name}: ${value}`);
@@ -1526,7 +1590,7 @@ function findStoredProperties(typeName, prototypePath) {
   const direct = globSync(`**/${typeName}.swift`, {
     cwd: prototypePath,
     absolute: true,
-    ignore: ["**/*Tests*/**", "**/Pods/**"],
+    ignore: SWIFT_SOURCE_IGNORE,
   });
   if (direct.length > 0) {
     content = fs.readFileSync(direct[0], "utf-8");
@@ -1534,7 +1598,7 @@ function findStoredProperties(typeName, prototypePath) {
     const allFiles = globSync("**/*.swift", {
       cwd: prototypePath,
       absolute: true,
-      ignore: ["**/*Tests*/**", "**/Pods/**"],
+      ignore: SWIFT_SOURCE_IGNORE,
     });
     for (const f of allFiles) {
       const c = fs.readFileSync(f, "utf-8");
@@ -1621,6 +1685,8 @@ function findStoredProperties(typeName, prototypePath) {
 // ---------------------------------------------------------------------------
 
 module.exports = {
+  resolveSheetStateVars,
+  dropUnopenedSheetRoutes,
   detectNavigationStackPattern,
   injectQuiverRouteHandler,
   buildRoutePlan, // exported for testing
