@@ -99,4 +99,36 @@ function formatMs(ms) {
   return `${h}h ${m}m`;
 }
 
-module.exports = { createTimer, formatMs };
+/**
+ * The run's timings in the form saved to meta.json:
+ *   { totalMs, phases: [{ name, ms }] }
+ * Phase names are the ones passed to start(), such as "Parse", "Screenshots",
+ * "Screenshots: build" and "Viewer".
+ */
+function timingsFor(timer) {
+  return {
+    totalMs: timer.totalMs(),
+    phases: timer.durations().map((p) => ({ name: p.name, ms: p.dt })),
+  };
+}
+
+/**
+ * Add the run's timings to each meta.json it wrote. meta.json is written
+ * before the run ends, so this rewrites it once the timer has stopped.
+ * A file that's missing or unreadable is left alone.
+ */
+function addTimingsToMeta(files, timer) {
+  const fs = require("fs");
+  const timings = timingsFor(timer);
+  for (const file of new Set(files)) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(file, "utf-8"));
+      meta.timings = timings;
+      fs.writeFileSync(file, JSON.stringify(meta, null, 2));
+    } catch {
+      // not fatal: the map is still complete without its timings
+    }
+  }
+}
+
+module.exports = { createTimer, formatMs, timingsFor, addTimingsToMeta };

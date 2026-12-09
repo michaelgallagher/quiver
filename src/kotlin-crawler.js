@@ -25,6 +25,8 @@ const { markCaptured, markFailed, markUnreachable } = require("./capture-status"
  */
 async function crawlAndScreenshotAndroid(graph, options) {
   const { prototypePath, outputDir, overrides } = options;
+  // Sub-phases of "Screenshots" for the run's timings (src/phase-timer.js).
+  const phase = (name) => { if (options.timer) options.timer.start(`Screenshots: ${name}`); };
 
   // 1. Locate app module + gradle project root
   const appModule = findAppModule(prototypePath);
@@ -71,6 +73,7 @@ async function crawlAndScreenshotAndroid(graph, options) {
   let captured = 0;
   try {
     // 7. Build APKs
+    phase("build");
     console.log("   Building APKs (this may take a few minutes)...");
     const gradlew = path.join(appModule.projectRoot, getGradlewName());
     const buildResult = spawnSync(
@@ -95,10 +98,12 @@ async function crawlAndScreenshotAndroid(graph, options) {
     console.log(`   Test APK: ${path.relative(prototypePath, testApk)}`);
 
     // 9. Install
+    phase("install");
     adb(device, "install", "-r", "-t", appApk);
     adb(device, "install", "-r", "-t", testApk);
 
     // 10. Run instrumentation (uses applicationId — that's what the test APK targets)
+    phase("capture");
     console.log("   Running instrumented tests...");
     const instrumentResult = runInstrumentation(device, metadata.applicationId, metadata.packageName);
 
@@ -114,6 +119,7 @@ async function crawlAndScreenshotAndroid(graph, options) {
     // 11. Pull screenshots off the device before uninstall wipes them
     const screenshotsDir = path.join(outputDir, "screenshots");
     fs.mkdirSync(screenshotsDir, { recursive: true });
+    phase("finish");
     const deviceDir = `/sdcard/Android/data/${metadata.applicationId}/cache/flow-map/`;
     spawnSync("adb", ["-s", device, "pull", deviceDir, screenshotsDir], {
       encoding: "utf-8",

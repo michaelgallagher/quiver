@@ -41,7 +41,7 @@ const {
   collectSeedUrls,
   spliceWebSubgraphs,
 } = require("./splice-web-subgraphs");
-const { createTimer, formatMs } = require("./phase-timer");
+const { createTimer, formatMs, addTimingsToMeta } = require("./phase-timer");
 const { saveFor: saveLastRun } = require("./last-run-cache");
 
 async function generate(options) {
@@ -81,6 +81,7 @@ async function generate(options) {
 
   // Per-phase timing — see src/phase-timer.js
   const timer = createTimer();
+  const metaFiles = []; // meta.json files this run writes, for its timings
 
   timer.start("Parse");
   // Step 1: Scan for all template files
@@ -267,6 +268,7 @@ async function generate(options) {
       ...(coverage ? { coverage } : {}),
     };
     fs.mkdirSync(mapOutputDir, { recursive: true });
+    metaFiles.push(path.join(mapOutputDir, "meta.json"));
     fs.writeFileSync(
       path.join(mapOutputDir, "meta.json"),
       JSON.stringify(meta, null, 2),
@@ -278,6 +280,7 @@ async function generate(options) {
   }
 
   timer.stop();
+  addTimingsToMeta(metaFiles, timer);
   console.log("\n📊 Run summary");
   console.log(timer.summary());
   saveLastRun(prototypePath, {
@@ -311,6 +314,7 @@ async function generateNative(options) {
   // workstream. start() auto-stops the previous phase, so each new phase
   // marker just needs a single call.
   const timer = createTimer();
+  const metaFiles = []; // meta.json files this run writes, for its timings
 
   timer.start("Parse");
   if (platform === "android") {
@@ -424,6 +428,7 @@ async function generateNative(options) {
         prototypePath,
         outputDir: mapOutputDir,
         overrides: config.overrides,
+        timer,
       });
     } else {
       console.log(
@@ -445,6 +450,7 @@ async function generateNative(options) {
       prototypePath,
       outputDir: mapOutputDir,
       overrides: config.overrides,
+      timer,
     });
     console.log(
       `   Captured ${graph.nodes.filter((n) => n.screenshot).length} screenshots`,
@@ -481,6 +487,7 @@ async function generateNative(options) {
       ...(coverage ? { coverage } : {}),
     };
     fs.mkdirSync(mapOutputDir, { recursive: true });
+    metaFiles.push(path.join(mapOutputDir, "meta.json"));
     fs.writeFileSync(
       path.join(mapOutputDir, "meta.json"),
       JSON.stringify(meta, null, 2),
@@ -492,6 +499,7 @@ async function generateNative(options) {
   }
 
   timer.stop();
+  addTimingsToMeta(metaFiles, timer);
   console.log("\n📊 Run summary");
   console.log(timer.summary());
   saveLastRun(prototypePath, {
@@ -553,6 +561,7 @@ async function generateScenario(options) {
 
   // Per-phase timing — see src/phase-timer.js
   const timer = createTimer();
+  const metaFiles = []; // meta.json files this run writes, for its timings
 
   // Run static analysis for enrichment
   timer.start("Static analysis");
@@ -666,6 +675,7 @@ async function generateScenario(options) {
       ...(coverage ? { coverage } : {}),
     };
     fs.mkdirSync(mapOutputDir, { recursive: true });
+    metaFiles.push(path.join(mapOutputDir, "meta.json"));
     fs.writeFileSync(
       path.join(mapOutputDir, "meta.json"),
       JSON.stringify(meta, null, 2),
@@ -732,6 +742,7 @@ async function generateScenario(options) {
       hasScreenshots: true,
       ...(combinedCoverage ? { coverage: combinedCoverage } : {}),
     };
+    metaFiles.push(path.join(combinedOutputDir, "meta.json"));
     fs.writeFileSync(
       path.join(combinedOutputDir, "meta.json"),
       JSON.stringify(combinedMeta, null, 2),
@@ -746,6 +757,7 @@ async function generateScenario(options) {
   }
 
   timer.stop();
+  addTimingsToMeta(metaFiles, timer);
   console.log("\n📊 Run summary");
   console.log(timer.summary());
   saveLastRun(prototypePath, {

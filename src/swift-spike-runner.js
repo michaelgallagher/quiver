@@ -53,7 +53,11 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
   const projectSlug = path.basename(prototypePath).replace(/[^a-zA-Z0-9_-]/g, "-");
   const derivedDataPath = `/tmp/flow-map-derived-data-${projectSlug}`;
 
+  // Sub-phases of "Screenshots" for the run's timings (src/phase-timer.js).
+  const phase = (name) => { if (options.timer) options.timer.start(`Screenshots: ${name}`); };
+
   // 1. Inject route-handler code
+  phase("inject");
   console.log("   Injecting route-handler code...");
   const { cleanup, routePlan } = injectQuiverRouteHandler(graph, prototypePath, parsedViews);
 
@@ -73,6 +77,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     const simulator = findOrBootSimulator();
     console.log(`   Simulator: ${simulator.name} (${simulator.udid})`);
 
+    phase("build");
     console.log("   Building app (no test target)...");
     const buildResult = spawnSync(
       "xcodebuild",
@@ -107,11 +112,13 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     console.log(`   Bundle ID: ${bundleId}`);
 
     // 5. Install
+    phase("install");
     run("xcrun", ["simctl", "install", simulator.udid, appPath]);
     console.log("   App installed");
 
     // 6. Screenshot loop
     const totalRoutes = routePlan.allRoutes.length;
+    phase("capture");
     console.log(`   Capturing ${totalRoutes} routes (${settleMs}ms settle)...`);
 
     // Deep-flow steps wait for the cover to open, then push: give them longer.
@@ -176,6 +183,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     }
 
     console.log(`   Captured ${captured} of ${totalRoutes} routes`);
+    phase("finish");
 
     // Mark native screens that ended up without a screenshot so the map can show
     // them as deliberately "not captured" rather than mysteriously blank. We

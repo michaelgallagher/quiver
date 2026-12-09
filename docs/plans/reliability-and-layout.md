@@ -594,6 +594,10 @@ Measure first. `src/phase-timer.js` already times each phase. Write those timing
 5. **Gradle flags.** Pass `--build-cache` and, where the project allows it, `--configuration-cache`. Skip `assemble` when the build copy's inputs haven't changed.
 6. **(Optional) parallel iOS simulators.** Shard routes across cloned simulators (`simctl clone`). Only do this if step 2 leaves iOS meaningfully slower than Android.
 
+**5.0 Timings in meta.json (2026-12-09).** Every run now adds its timings to the `meta.json` files it writes: `timings.totalMs`, and `timings.phases`, a list of `{ name, ms }`. meta.json is written before the run ends, so `addTimingsToMeta` in `src/phase-timer.js` adds them once the timer stops. The iOS fast path and the Android runner take the timer and split "Screenshots" into `Screenshots: inject` (iOS only), `build`, `install`, `capture` and `finish`, so the baseline shows where native time goes. Tests: `test/phase-timer.test.js` (2 tests). 260 tests: 253 pass, 7 known gaps, 0 fail. Checked on the repo's web, Android and iOS fixtures without screenshots.
+
+Baseline: not recorded yet. It needs screenshot runs on the iOS and Android prototypes.
+
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 
 ## Phase 6: clean-up from the code review
