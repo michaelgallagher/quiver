@@ -87,13 +87,83 @@ function stripSwiftComments(src) {
   return out;
 }
 
-function parseSwiftFile(filePath, projectPath, urlBindings = null) {
+// Remove SwiftUI preview code: `#Preview { … }` / `#Preview("name") { … }`
+// blocks and `struct X: PreviewProvider { … }` types. Previews aren't part of
+// the app, so links inside them aren't navigation (a preview that opens a
+// sheet, or wraps a screen in a NavigationLink, would otherwise add an edge
+// the app doesn't have). Returns { code, previews }: the source without the
+// preview blocks, and the removed blocks' text.
+function stripPreviews(content) {
+  const blocks = [];
+  const re = /#Preview\b|\bstruct\s+\w+\s*:\s*PreviewProvider\b/g;
+  let m;
+  while ((m = re.exec(content))) {
+    let from = m.index + m[0].length;
+    if (m[0] === "#Preview") {
+      const rest = content.slice(from);
+      const lead = rest.match(/^\s*\(/);
+      if (lead) {
+        const close = findMatchingParen(content, from + lead[0].length - 1);
+        if (close === -1) continue;
+        from = close + 1;
+      }
+    }
+    const closure = findNextClosure(content, from);
+    if (!closure) continue;
+    blocks.push([m.index, closure.end + 1]);
+    re.lastIndex = closure.end + 1;
+  }
+  let code = "";
+  let at = 0;
+  const previews = [];
+  for (const [start, end] of blocks) {
+    code += content.slice(at, start);
+    previews.push(content.slice(start, end));
+    at = end;
+  }
+  code += content.slice(at);
+  return { code, previews };
+}
+
+const VIEW_STRUCT_RE = /\bstruct\s+(\w+)\s*:\s*(?:some\s+)?View\b/g;
+
+/**
+ * Find preview hosts: View structs that exist only to set up a preview, such
+ * as `ToolbarPreviewHost` or `AppFlowPreview`. A preview host has "Preview"
+ * in its name and isn't used anywhere outside preview code. Both conditions
+ * matter: an unused screen (dead code still previewed in its own file) is
+ * also used only in previews, but it's a real screen and stays on the map.
+ *
+ * `files` is [{ code }] with comments and previews already stripped.
+ * Returns a Set of struct names.
+ */
+function findPreviewHosts(files) {
+  const candidates = new Set();
+  for (const { code } of files) {
+    for (const m of code.matchAll(VIEW_STRUCT_RE)) {
+      if (/Preview/.test(m[1])) candidates.add(m[1]);
+    }
+  }
+  const hosts = new Set();
+  for (const name of candidates) {
+    const word = new RegExp(`\\b${name}\\b`, "g");
+    const decl = new RegExp(`\\bstruct\\s+${name}\\b`, "g");
+    let uses = 0;
+    for (const { code } of files) {
+      uses += (code.match(word) || []).length - (code.match(decl) || []).length;
+    }
+    if (uses === 0) hosts.add(name);
+  }
+  return hosts;
+}
+
+function parseSwiftFile(filePath, projectPath, urlBindings = null, previewHosts = new Set()) {
   const raw = fs.readFileSync(filePath, "utf-8");
-  const content = stripSwiftComments(raw);
+  const content = stripPreviews(stripSwiftComments(raw)).code;
   const relativePath = path.relative(projectPath, filePath);
 
-  // Must contain a SwiftUI View struct
-  const structMatch = content.match(/\bstruct\s+(\w+)\s*:\s*(?:some\s+)?View\b/);
+  // Must contain a SwiftUI View struct that isn't a preview host
+  const structMatch = [...content.matchAll(VIEW_STRUCT_RE)].find((m) => !previewHosts.has(m[1]));
   if (!structMatch) return null;
 
   const viewName = structMatch[1];
@@ -135,17 +205,21 @@ function parseSwiftFile(filePath, projectPath, urlBindings = null) {
 function parseSwiftProject(swiftFiles, projectPath) {
   const urlBindings = new Map();
 
-  // Pass 1 — harvest enum-based WebFlowConfig URL bindings across the project.
+  // Pass 1 — harvest enum-based WebFlowConfig URL bindings across the
+  // project, and find preview hosts (which need every file to decide).
+  const stripped = [];
   for (const filePath of swiftFiles) {
     const raw = fs.readFileSync(filePath, "utf-8");
     const content = stripSwiftComments(raw);
     extractEnumWebFlowBindings(content, urlBindings);
+    stripped.push({ code: stripPreviews(content).code });
   }
+  const previewHosts = findPreviewHosts(stripped);
 
   // Pass 2 — parse each file with bindings available for indirection lookup.
   const parsed = [];
   for (const filePath of swiftFiles) {
-    const view = parseSwiftFile(filePath, projectPath, urlBindings);
+    const view = parseSwiftFile(filePath, projectPath, urlBindings, previewHosts);
     if (view) parsed.push(view);
   }
   return parsed;
@@ -905,4 +979,4 @@ function toLabel(viewName) {
     .trim();
 }
 
-module.exports = { parseSwiftFile, parseSwiftProject, toLabel };
+module.exports = { parseSwiftFile, parseSwiftProject, toLabel, stripPreviews, findPreviewHosts };

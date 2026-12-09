@@ -42,6 +42,34 @@ test("swift: tab app fixture", () => {
   matchGolden("parse-swift-app", summarizeGraph(swiftGraph("swift-app")));
 });
 
+test("swift: preview hosts and preview code are left out", () => {
+  const g = swiftGraph("swift-app");
+  // ToolbarPreviewHost is only used by a #Preview, and links to Messages.
+  assert.ok(!ids(g).has("ToolbarPreviewHost"));
+  // A PreviewProvider in MessagesView.swift links to BookingConfirmedView;
+  // the app doesn't.
+  assert.ok(!g.edges.some((e) => e.source === "MessagesView" && e.target === "BookingConfirmedView"));
+});
+
+test("swift: a View struct with Preview in its name that the app uses is kept", () => {
+  const { findPreviewHosts } = require("../src/swift-parser");
+  const hosts = findPreviewHosts([
+    { code: "struct PrescriptionPreviewView: View { var body: some View { Text(\"\") } }" },
+    { code: "struct ToolbarPreviewHost: View { var body: some View { HomeView() } }" },
+    { code: "struct OrderView: View { var body: some View { NavigationLink { PrescriptionPreviewView() } label: { Text(\"Go\") } } }" },
+  ]);
+  assert.deepEqual([...hosts], ["ToolbarPreviewHost"]);
+});
+
+test("swift: preview blocks are stripped, with or without a name", () => {
+  const { stripPreviews } = require("../src/swift-parser");
+  const src = 'struct A: View { var body: some View { Text("a") } }\n#Preview("Named (dark)") { A().sheet(isPresented: .constant(true)) { B() } }\n#Preview { A() }\nstruct A_Previews: PreviewProvider { static var previews: some View { A() } }\nstruct C: View { var body: some View { Text("c") } }';
+  const { code, previews } = stripPreviews(src);
+  assert.equal(previews.length, 3);
+  assert.ok(!code.includes("Preview"));
+  assert.ok(code.includes("struct A: View") && code.includes("struct C: View"));
+});
+
 test("kotlin: bottom-nav app fixture", () => {
   matchGolden("parse-kotlin-app", summarizeGraph(kotlinGraph("kotlin-app")));
 });

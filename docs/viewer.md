@@ -74,6 +74,8 @@ When the tool detects subgraph owners (e.g. Android bottom-nav tabs, iOS `TabVie
 
 Within a column, screens are laid out as a tree. Each screen hangs under one parent on the row above it. The first child continues straight down, so a linear flow is a straight line, and later children branch to the right in source order. Other links into a screen are still drawn. When a screen has more than six children that lead nowhere further (leaf screens), they wrap into a grid beneath it, about as many columns as rows, instead of one long row.
 
+Screens no start screen reaches (dead code, or a screen the parser can't find a route to) don't become start columns. They go on a shelf after the columns, in a dashed box labelled **Not reachable from a start screen**, laid out the same way. Their details panel and screen-reader label say so too. Links from the shelf into the map are cross-column links, so they're hidden until you point at one of the screens.
+
 ### With ranks but no owners — Dagre tree shape on rank rows
 
 When nodes carry `layoutRank` but no `subgraphOwner` (typical for iOS prototypes without explicit tabs, and for many web scenarios), the tool keeps Dagre's computed X positions — Dagre laid out the actual edges with `rankdir: 'TB'`, so its X reflects tree structure (children sit horizontally under their parents). Y is overridden with rank-based stacking so rank rows align cleanly. Dagre's X was worked out for its own rows, so two cards it put on different rows can land on the same row here. Cards on each row are pushed apart, keeping Dagre's left-to-right order, until they're a gap apart.

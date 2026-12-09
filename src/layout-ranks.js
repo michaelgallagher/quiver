@@ -1,8 +1,8 @@
 /**
  * Shared subgraph layout assignment.
  *
- * Assigns layoutRank, subgraphOwner, isStartNode, startOrder, and isOrphanRoot
- * to each node.
+ * Assigns layoutRank, subgraphOwner, isStartNode, startOrder, isOrphanRoot and
+ * unreachable to each node.
  *
  * Model: each primary start node is the root of its own column. Every other
  * node is claimed by the nearest start, found by multi-source BFS (FIFO ties →
@@ -11,8 +11,12 @@
  * linear even when a shortcut points into it. Back edges (links that close a
  * cycle, found by a DFS that starts from the start nodes) and links between
  * columns don't shape rows.
- * Orphan roots (zero-in-degree nodes unreachable from any primary start)
- * each get their own column to the right of the primary columns.
+ * Orphan roots (nodes unreachable from any primary start: zero-in-degree
+ * nodes, then any left in cycles) each get their own column, but they aren't
+ * start nodes. An orphan root is marked isOrphanRoot and keeps a startOrder
+ * after the primary starts' for ordering, and every node in its column is
+ * marked `unreachable`. The layout puts those columns on a labelled shelf
+ * after the primary columns ("Not reachable from a start screen").
  *
  * @param {object} opts
  * @param {Array}  opts.nodes          - graph node objects (mutated in place)
@@ -150,12 +154,21 @@ function assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs })
     node.layoutRank = rank;
     node.subgraphOwner = ownerOf.get(id);
   }
+  const orphanRoots = new Set();
   for (const s of startList) {
     const node = nodeById.get(s.id);
     if (!node) continue;
-    node.isStartNode = true;
     node.startOrder = s.order;
-    if (s.isOrphan) node.isOrphanRoot = true;
+    if (s.isOrphan) {
+      node.isOrphanRoot = true;
+      orphanRoots.add(s.id);
+    } else {
+      node.isStartNode = true;
+    }
+  }
+  for (const [id, owner] of ownerOf) {
+    const node = nodeById.get(id);
+    if (node && orphanRoots.has(owner)) node.unreachable = true;
   }
 }
 

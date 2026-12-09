@@ -30,7 +30,7 @@ function rerankGraph(graph) {
   const edges = graph.edges.map((e) => ({ ...e }));
 
   const primaryStarts = nodes
-    .filter((n) => n.isStartNode && !n.isOrphanRoot)
+    .filter((n) => n.isStartNode && !n.isOrphanRoot && !n.unreachable)
     .sort((a, b) => (a.startOrder ?? 0) - (b.startOrder ?? 0))
     .map((n, i) => ({ id: n.id, order: i }));
 
@@ -50,6 +50,7 @@ function rerankGraph(graph) {
     delete n.isStartNode;
     delete n.startOrder;
     delete n.isOrphanRoot;
+    delete n.unreachable;
   }
   assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs });
   return { graph: { ...graph, nodes, edges }, reranked: true };

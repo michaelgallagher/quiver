@@ -369,6 +369,27 @@ All the dropped edges were web links to pages the crawl never reached. The layou
 
 Tests: a new `test/web-links.test.js` checks the chrome rules in a real page (header, footer, nav, a class-marked bottom bar, and content headers and tabs that must be kept), the edge pruning, and that `buildViewer` writes no dangling edges. The `web-chrome` fixture now models what the pipeline writes: no chrome links, one footer-type page reached from the content, and 30 links to pages that weren't crawled, passed through `dropDanglingEdges`. Its two known gaps ("forward links don't cross" and the shuffled-order check) are cleared. 23 known gaps remain across the test suites.
 
+**3.8 Unreachable screens go to a shelf (2026-12-09).**
+
+*Preview hosts.* The Swift parser (`src/swift-parser.js`) now strips `#Preview { … }` blocks (named or not) and `PreviewProvider` types before reading a file, so links inside previews aren't navigation. It also leaves out preview hosts: View structs with "Preview" in their name that the app never uses outside preview code. Both conditions matter. A dead screen that's still previewed in its own file is also used only in previews, but it's a real screen, so it stays and goes on the shelf. Each file's screen is now the first View struct that isn't a preview host.
+
+On the local iOS prototype's current source, the parser drops one link, `DismissableBanner → EmptyView`, which came from a preview's sheet, and the two non-screens it brought in. No real screen is lost.
+
+*The shelf.* `assignSubgraphLayout` no longer makes unreachable screens start nodes. A screen no primary start reaches still roots its own column. It's marked `isOrphanRoot` and keeps a `startOrder` after the real starts, and every node in its column is marked `unreachable`. The column layout puts those columns after the others, a wider gap away. `layout()` returns a `regions` entry around them, and the viewer draws it as a dashed box labelled "Not reachable from a start screen (N)". Unreachable screens also say so in the details panel and their screen-reader label. Links from the shelf into the map are cross-column, so they're hidden by default.
+
+The metrics no longer count links out of the shelf as forward links, because no journey passes through them and the viewer hides them. That changes the crossing figures, so they're shown both ways:
+
+| Map (local, re-ranked) | Start columns | Shelf screens | Crossings, counting shelf links | Crossings |
+|---|---|---|---|---|
+| iOS, 91 screens | 10 → 3 | 9 | 156 → 154 | 33 |
+| iOS demo, 85 screens | 10 → 6 | 12 | 145 → 144 | 46 |
+| Android, 73 screens | 7 → 3 | 10 | 140 → 140 | 67 |
+| Android demo, 73 screens | 5 → 1 | 22 | 151 → 151 | 60 |
+
+The layout itself barely changes crossings. Most of the crossings measured before this step were links from unreachable screens into the map, which the viewer now hides. On the Android demo the 22 shelf screens are mostly web footer pages, which a fresh crawl with 3.7 shouldn't bring in at all. The 91-screen iOS map still shows its old preview host on the shelf until it's re-parsed. Areas rose by 0.1–0.2M because of the shelf gap.
+
+Tests: three Swift parser tests (preview code and hosts left out, a used View struct with "Preview" in its name kept, and preview-block stripping), all failing on the old parser. The Swift fixture gains a preview host with a link, a named `#Preview` and a `PreviewProvider`. A new sheet-flow check places the unreachable step on a labelled shelf after the columns. The builder test for orphans now expects unreachable, not start. Three known gaps are cleared: sheet-flow's "unreachable first step is not a start column" and "forward links don't cross", and preview-host's "a preview host is not a start column". 20 known gaps remain across the test suites. The "iOS: orphaned nodes" entry in `future-ideas.md` is marked done.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

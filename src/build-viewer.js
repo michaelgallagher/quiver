@@ -961,6 +961,20 @@ body {
   filter: drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.4));
 }
 
+/* The shelf for screens no start screen reaches (layout regions). */
+.layout-region {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 6,4;
+  opacity: 0.7;
+}
+.layout-region-label {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--text-muted);
+}
+
 .start-node-badge {
   font-size: 9px;
   font-weight: 600;
@@ -1579,6 +1593,7 @@ function generateViewerJs() {
   let panStart = { x: 0, y: 0 };
   let layoutNodes = {};
   let layoutEdges = [];
+  let layoutRegions = [];
   let showLabels = true;
   let showAllLinks = false;
   let thumbnailMode = false; // false = one screen per card, true = compact thumbnail
@@ -1759,6 +1774,7 @@ function generateViewerJs() {
     });
     layoutNodes = result.nodes;
     layoutEdges = result.edges;
+    layoutRegions = result.regions || [];
     return result.graph;
   }
 
@@ -1787,6 +1803,7 @@ function generateViewerJs() {
   function composeNodeAriaLabel(node) {
     const parts = [node.label || node.id];
     parts.push(typeFriendly(node.type));
+    if (node.unreachable) parts.push('Not reachable from a start screen');
     const outgoing = graph.edges.filter(e => e.source === node.id);
     if (outgoing.length > 0) {
       const counts = {};
@@ -2123,6 +2140,28 @@ function generateViewerJs() {
       return pa - pb;
     });
 
+    // Regions behind everything else: the labelled shelf of screens no
+    // start screen reaches.
+    layoutRegions.forEach(region => {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'layout-region-group');
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('x', region.x);
+      rect.setAttribute('y', region.y);
+      rect.setAttribute('width', region.width);
+      rect.setAttribute('height', region.height);
+      rect.setAttribute('rx', '8');
+      rect.setAttribute('class', 'layout-region');
+      g.appendChild(rect);
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', region.x + 12);
+      text.setAttribute('y', region.y + 20);
+      text.setAttribute('class', 'layout-region-label');
+      text.textContent = region.label + ' (' + region.ids.length + ')';
+      g.appendChild(text);
+      mainGroup.appendChild(g);
+    });
+
     // Render edges
     sortedEdges.forEach(edge => {
       const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
@@ -2421,6 +2460,7 @@ function generateViewerJs() {
     html += '<dt>Type</dt><dd>' + escapeHtml(node.type || '–') + '</dd>';
     if (node.hub) html += '<dt>Hub</dt><dd>' + escapeHtml(node.hub) + '</dd>';
     if (node.isStartNode) html += '<dt>Role</dt><dd>Start page (--from)</dd>';
+    if (node.unreachable) html += '<dt>Reachability</dt><dd>Not reachable from a start screen: no link from a start screen leads here.</dd>';
     if (node.scenario) html += '<dt>Scenario</dt><dd>' + escapeHtml(node.scenario) + '</dd>';
     if (node.staticEnriched) html += '<dt>Enriched</dt><dd>Static analysis</dd>';
     html += '</dl>';

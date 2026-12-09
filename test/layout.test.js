@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 const { FIXTURES } = require("./fixtures/graphs");
 const { layoutPositions } = require("../src/layout/positions");
 const { computeLayoutMetrics } = require("../src/layout/metrics");
+const { layout } = require("../src/layout");
 
 const cx = (b) => b.x + b.w / 2;
 const cy = (b) => b.y + b.h / 2;
@@ -59,6 +60,15 @@ const SPECIFIC = {
   },
   "sheet-flow": {
     "an unreachable first step is not a start column": ({ m }) => assert.equal(m.startColumns, 1),
+    "an unreachable screen sits on a labelled shelf after the columns": ({ fixture, graph, pos }) => {
+      const mainRight = Math.max(...Object.keys(pos).filter((id) => id !== "Step1").map((id) => pos[id].x + pos[id].w));
+      assert.ok(pos.Step1.x > mainRight, "Step1 is not after the columns");
+      const { regions } = layout(graph, fixture.options || {});
+      assert.equal(regions.length, 1);
+      assert.deepEqual(regions[0].ids, ["Step1"]);
+      assert.equal(regions[0].label, "Not reachable from a start screen");
+      assert.ok(regions[0].x > mainRight, "the shelf overlaps the columns");
+    },
   },
   "hub-shortcut": {
     "the flow is a straight line despite the shortcut": ({ m }) => assert.equal(m.spineStraightness, 1),
@@ -137,14 +147,11 @@ const SPECIFIC = {
 // Checks the current layout fails, with the reason. Key: "<fixture> / <check>".
 const KNOWN_GAPS = {
   "tab-app / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "sheet-flow / forward links don't cross": "the unreachable first step becomes its own column beside the flow",
-  "sheet-flow / an unreachable first step is not a start column": "unreachable screens become start columns (plan Phase 3.8)",
   "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "tall-screenshot / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "static-sections / each URL section is its own column": "static web maps have no section columns (plan Phase 3.9)",
   "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "preview-host / a preview host is not a start column": "preview hosts become start columns (plan Phase 3.8)",
   "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "long-list / same graph in a different order gives the same layout": "layout depends on node and edge order",

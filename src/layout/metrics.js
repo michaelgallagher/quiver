@@ -16,8 +16,10 @@
  * graph alone, so the metrics don't depend on the layout they're judging. A
  * "forward link" here is an edge of class forward, or a cross-column edge
  * that doesn't land on a column's start node (links into another column's
- * root are expected to point sideways or up). Each node's primary parent
- * comes from the same classification.
+ * root are expected to point sideways or up). Links from a screen on the
+ * unreachable shelf (node.unreachable) aren't forward links: no journey
+ * passes through them. Each node's primary parent comes from the same
+ * classification.
  *
  * `edgesThroughCards` routes each forward-class edge the way the viewer draws
  * it (routeEdge), so it needs the card options the layout used, for the gaps.
@@ -28,11 +30,13 @@ const { classifyEdges, routeEdge, getSpacing } = require("./index");
 function classifyForwardEdges(graph) {
   const { classes, primaryParent } = classifyEdges(graph);
   const isStart = new Set(graph.nodes.filter((n) => n.isStartNode).map((n) => n.id));
+  const unreachable = new Set(graph.nodes.filter((n) => n.unreachable).map((n) => n.id));
   const seen = new Set();
   const forward = [];
   graph.edges.forEach((e, i) => {
     const counts = classes[i] === "forward" || (classes[i] === "cross-column" && !isStart.has(e.target));
     if (!counts) return;
+    if (unreachable.has(e.source) && !unreachable.has(e.target)) return;
     const key = `${e.source}\u0000${e.target}`;
     if (seen.has(key)) return;
     seen.add(key);

@@ -37,13 +37,22 @@ test("lateral pairs and back edges don't shape rows", () => {
   assert.equal(n.t.layoutRank, 0);
 });
 
-test("unreachable roots become extra start columns marked as orphans", () => {
-  const g = graphFrom(["home>a", "preview>home"]);
+test("unreachable roots get their own column, marked unreachable, not as starts", () => {
+  const g = graphFrom(["home>a", "old>old2", "old2>a"]);
   assignSubgraphLayout({ nodes: g.nodes, edges: g.edges, primaryStarts: [{ id: "home", order: 0 }], lateralEdgePairs: new Set() });
   const n = byId(g);
-  assert.equal(n.preview.isStartNode, true);
-  assert.equal(n.preview.isOrphanRoot, true);
-  assert.equal(n.preview.startOrder, 1);
+  assert.equal(n.old.isStartNode, undefined);
+  assert.equal(n.old.isOrphanRoot, true);
+  assert.equal(n.old.startOrder, 1);
+  assert.equal(n.old.subgraphOwner, "old");
+  assert.equal(n.old2.subgraphOwner, "old");
+  assert.equal(n.old.unreachable, true);
+  assert.equal(n.old2.unreachable, true);
+  // A screen a start reaches stays in the start's column, even when an
+  // unreachable screen links to it too.
+  assert.equal(n.a.subgraphOwner, "home");
+  assert.equal(n.a.unreachable, undefined);
+  assert.equal(n.home.isStartNode, true);
 });
 
 test("rows follow the flow even when a shortcut points into it", () => {

@@ -59,6 +59,7 @@ How it works:
 - `WebLink(url:)` — external Safari links
 - `UIApplication.shared.open(URL(string:))` — full handoff to native Safari
 - `.webView(URL(string:), ...)` and `.webView(Self.startURL, ...)` — enum-based full-screen covers, with file-local `private static let startURL = URL(...)!` indirection resolved
+- `#Preview { … }` blocks and `PreviewProvider` types are ignored: links inside them aren't navigation. A View struct with "Preview" in its name that the app never uses outside preview code (a preview host, such as `ToolbarPreviewHost`) is left off the map. A screen nothing navigates to is still drawn, on the "Not reachable from a start screen" shelf.
 - `enum X: ..., WebFlowConfig` — cross-file resolution of `var url: URL { switch self { case .a: URL(...)! } }` bodies, looked up from `activeCover = .caseName` assignments at call sites. Optional `var title: String { ... }` provides labels. The `struct X: WebFlowConfig` form (constructor-bound URL) is skipped because the URL is only known at runtime.
 
 ## Requirements

@@ -131,7 +131,10 @@ function staticSections() {
   return { nodes: nodesFor(edges, [], "page"), edges };
 }
 
-// 8. A development-only preview host that renders the home screen.
+// 8. A development-only preview host that renders the home screen. The Swift
+//    parser now leaves recognised preview hosts out; this covers one it
+//    doesn't recognise, which must go on the unreachable shelf, not become a
+//    start column.
 function previewHost() {
   const edges = ["ToolbarPreviewHost>Home", "Home>A", "A>A1", "Home>B", "B>B1"].map((s) => edge(s));
   const graph = { nodes: nodesFor(edges), edges };

@@ -27,3 +27,11 @@ struct HomeView: View {
         }
     }
 }
+
+// A preview that presents a sheet: not a link the app has.
+#Preview("Home with settings open") {
+    HomeView()
+        .sheet(isPresented: .constant(true)) {
+            SettingsView()
+        }
+}

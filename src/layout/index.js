@@ -282,6 +282,33 @@
     return { classes, primaryParent };
   }
 
+  // The shelf for screens no start screen reaches: a labelled box around
+  // those cards. `ids` are the shelf's nodes; only those in `nodes` count.
+  const SHELF_LABEL = "Not reachable from a start screen";
+  const SHELF_PAD = 20;
+  const SHELF_LABEL_SPACE = 28;
+  function shelfRegions(nodes, ids) {
+    const shown = (ids || []).filter((id) => nodes[id]);
+    if (shown.length === 0) return [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id of shown) {
+      const n = nodes[id];
+      minX = Math.min(minX, n.x - n.width / 2);
+      maxX = Math.max(maxX, n.x + n.width / 2);
+      minY = Math.min(minY, n.y - n.height / 2);
+      maxY = Math.max(maxY, n.y + n.height / 2);
+    }
+    return [{
+      kind: "unreachable",
+      label: SHELF_LABEL,
+      ids: shown,
+      x: minX - SHELF_PAD,
+      y: minY - SHELF_PAD - SHELF_LABEL_SPACE,
+      width: maxX - minX + 2 * SHELF_PAD,
+      height: maxY - minY + 2 * SHELF_PAD + SHELF_LABEL_SPACE,
+    }];
+  }
+
   /**
    * Lay out the graph.
    *
@@ -338,7 +365,7 @@
     }
     const spacing = getSpacing(opts);
     const edges = shown.edges.map((e) => ({ ...e, points: routeEdge(nodes, e, spacing) }));
-    return { nodes, edges, graph: shown.graph };
+    return { nodes, edges, graph: shown.graph, regions: shelfRegions(nodes, base.shelf) };
   }
 
   function layoutCore(graph, options) {
@@ -354,6 +381,7 @@
 
     let layoutNodes = {};
     let layoutEdges = [];
+    const shelf = []; // ids of nodes on the unreachable shelf
     const computeStraightEdge = (sourceId, targetId) => straightEdge(layoutNodes, sourceId, targetId);
 
     const g = new dagre.graphlib.Graph();
@@ -672,8 +700,19 @@
           });
         };
 
+        // Columns rooted at a screen no start screen reaches go on a shelf
+        // after the others (plan Phase 3.8), set apart by a wider gap so the
+        // shelf's labelled box clears the last column.
+        const byId = {};
+        filteredNodes.forEach(n => { byId[n.id] = n; });
+        const onShelf = (col) => Boolean(byId[col.owner] && byId[col.owner].unreachable);
+        const mainColumns = columns.filter(col => !onShelf(col));
+        const shelfColumns = columns.filter(onShelf);
+        shelfColumns.forEach(col => shelf.push(...[].concat(...Object.values(col.rankIds))));
+
         let currentLeft = MARGIN_X;
-        columns.forEach(col => {
+        [...mainColumns, ...shelfColumns].forEach((col, colIndex) => {
+          if (colIndex === mainColumns.length && colIndex > 0) currentLeft += 2 * SHELF_PAD;
           const ids = [].concat(...Object.values(col.rankIds));
           const roots = ids
             .filter(id => parentOf[id] === undefined)
@@ -990,7 +1029,7 @@
       return { ...tagged, points: routeEdge(layoutNodes, tagged, spacing) };
     });
 
-    return { nodes: layoutNodes, edges: layoutEdges, graph: g };
+    return { nodes: layoutNodes, edges: layoutEdges, graph: g, shelf, regions: shelfRegions(layoutNodes, shelf) };
   }
 
   return { layout, classifyEdges, routeEdge, labelPoint, getNodeDims, cardRatio, getSpacing, getEdgePoint, NODE_WIDTH, LABEL_AREA, IMG_PAD };
