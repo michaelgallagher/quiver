@@ -75,19 +75,24 @@ The NavController hook fires only on **navigations**. Screens shown another way 
 - A running emulator or attached device (`adb devices` shows one in `device` state). Set `ANDROID_SERIAL` to pick a specific one when multiple are attached.
 - The prototype must build via its own `./gradlew` wrapper
 - The prototype must use Jetpack Compose + Navigation Compose (`androidx.navigation:navigation-compose`)
-- Compose Test already on the `androidTestImplementation` classpath (standard for Compose projects)
+- Instrumented-test dependencies are added for the run if the app module doesn't have them (see below)
 
 ## What gets injected (and restored)
 
-On each run the tool touches two files in the prototype's main source tree and one in its `androidTest` tree:
+On each run the tool touches two files in the prototype's main source tree, one in its `androidTest` tree, and, if needed, the app module's build file:
 
 | File | Action | Restore |
 |---|---|---|
 | `app/src/main/java/<pkg>/navigation/TestHooks.kt` | Created if missing — a `@VisibleForTesting` singleton holding the `NavHostController` | Deleted if created by us; left alone if already present |
 | `app/src/main/java/<pkg>/navigation/AppNavigation.kt` (or whichever file hosts the `NavHost`) | One `LaunchedEffect(navController) { TestHooks.navController = navController }` line inserted after `val navController = rememberNavController()` | Original restored |
 | `app/src/androidTest/java/<pkg>/QuiverCapture.kt` | Generated fresh each run | Deleted |
+| `app/build.gradle.kts` (or `build.gradle`) | Only if the module lacks them: `androidTestImplementation` lines for Compose `ui-test-junit4` (through the module's Compose BOM), `androidx.test.ext:junit`, `androidx.test:runner`, Espresso 3.7 and `junit`, marked `[quiver-injected]` | Original restored |
 
 Injections are idempotent — if the prototype already has the hooks (e.g. you kept them from a previous run), the tool detects them and leaves them in place. Animation settings (`window_animation_scale`, etc.) are also saved and restored.
+
+Espresso 3.7 is added because older versions, which Compose's test library pulls in, call `InputManager.getInstance`. Android 16 (API 36) removed that, so on an Android 16 device or emulator every capture test fails. If your prototype declares its own older Espresso, update it to 3.7 or later.
+
+The full test output is saved as `android-instrumentation.log` in the map's folder, and the first test error is printed in the run's log.
 
 ## Parameterized routes
 

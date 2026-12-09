@@ -596,7 +596,39 @@ Measure first. `src/phase-timer.js` already times each phase. Write those timing
 
 **5.0 Timings in meta.json (2026-12-09).** Every run now adds its timings to the `meta.json` files it writes: `timings.totalMs`, and `timings.phases`, a list of `{ name, ms }`. meta.json is written before the run ends, so `addTimingsToMeta` in `src/phase-timer.js` adds them once the timer stops. The iOS fast path and the Android runner take the timer and split "Screenshots" into `Screenshots: inject` (iOS only), `build`, `install`, `capture` and `finish`, so the baseline shows where native time goes. Tests: `test/phase-timer.test.js` (2 tests). 260 tests: 253 pass, 7 known gaps, 0 fail. Checked on the repo's web, Android and iOS fixtures without screenshots.
 
-Baseline: not recorded yet. It needs screenshot runs on the iOS and Android prototypes.
+**Baseline (2026-12-09).** On the iOS prototype, using the fast path, 52 routes, with coverage of 40 of 119 in both runs:
+
+| Phase | Cold | Warm |
+|---|---|---|
+| Inject | 1.3s | 1.0s |
+| Build | 27.8s | 8.2s |
+| Install | 0.3s | 0.3s |
+| Capture | 125.7s | 126.1s |
+| Total | 155.4s | 135.9s |
+
+"Cold" means Quiver's DerivedData folder was deleted first. Xcode's shared module cache was left alone, so a first-ever build will be slower. Capture is over 90% of a warm run, at about 2.4 seconds a route: a cold app launch plus the fixed 1.5-second settle. That supports steps 1 and 2: a readiness signal instead of the settle, and one launch for all routes. Build-copy and caching (steps 3–5) can only save the 8 seconds of a warm build.
+
+On the Android prototype, on an Android 16 emulator, 38 screens, with coverage of 38 of 49 in both runs (4 with a guessed ID):
+
+| Phase | Cold | Warm |
+|---|---|---|
+| Build | 3.8s | 0.6s |
+| Install | 0.4s | 0.5s |
+| Capture | 45.9s | 44.3s |
+| Total | 50.7s | 46.2s |
+
+"Cold" means the Gradle daemon was stopped first. The build output in the prototype was kept, so Gradle had little to do. Capture is again over 90%, at about 1.2 seconds a screen, inside one instrumented-test run. iOS is about twice as slow a screen, because each route is a fresh app launch.
+
+*Getting the Android baseline needed two fixes.* Neither had shown up before, because the Android capture path hadn't been run on this prototype since it changed:
+
+- *No instrumented-test dependencies.* The prototype's app module has no `androidTestImplementation` lines, so the generated `QuiverCapture.kt` didn't compile ("Unresolved reference 'Test'"). `addTestDependencies` in `src/kotlin-crawler.js` now adds the missing ones for the run, inside the module's `dependencies { }` block, marked `[quiver-injected]`, and the build file is restored with the other injected files. These are Compose `ui-test-junit4` with the module's Compose BOM, `androidx.test.ext:junit`, `androidx.test:runner`, Espresso 3.7 and `junit`.
+- *Android 16.* Every test failed with `NoSuchMethodException: InputManager.getInstance`. Compose's test library pulls in an older Espresso that calls a method Android 16 removed. Espresso 3.7 fixes it, so it's part of the added block.
+
+The runner now saves the full test output as `android-instrumentation.log` in the map's folder, and prints the first test error. Before, it printed only "Error in testX", which hid both problems. Tests: `test/android-test-deps.test.js` (4 tests).
+
+*Found, not fixed.* Two groups of Android screenshots are identical. `familyCarer/trusted/remove`, `/reason` and `/confirm` all show the trusted-person list, and `familyCarer/trusted/success` shows Home. These routes probably go back straight away when opened on their own with sample data. That's a capture-correctness issue, like the iOS sheet copies fixed in 4.6. Quiver could detect a screenshot identical to another route's and flag it.
+
+The emulator also hung once on its saved Quick Boot snapshot (adb offline, idle CPU). A cold boot (`-no-snapshot-load`) fixed it. That's worth a line in the Android docs if it happens again.
 
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 

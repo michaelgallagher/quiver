@@ -111,6 +111,15 @@ async function crawlAndScreenshotAndroid(graph, options) {
     const diagLines = (instrumentResult.stdout || "")
       .split("\n")
       .filter((l) => l.includes("QuiverCapture"));
+    // Keep the whole output, and show why the first failing test failed:
+    // the "Error in testX" lines alone don't say.
+    const instrumentLog = path.join(outputDir, "android-instrumentation.log");
+    fs.writeFileSync(instrumentLog, instrumentResult.stdout || "", "utf-8");
+    const firstError = firstInstrumentationError(instrumentResult.stdout || "");
+    if (firstError) {
+      console.log(`   First test error: ${firstError}`);
+      console.log(`   Full test output: ${instrumentLog}`);
+    }
     if (diagLines.length > 0) {
       console.log("   Test output highlights:");
       diagLines.slice(0, 10).forEach((l) => console.log(`     ${l.trim()}`));
@@ -512,6 +521,16 @@ function runInstrumentation(device, applicationId, namespace) {
   return result;
 }
 
+// The exception line after the first "Error in testX(...):" or "Failure in"
+// in am instrument output, such as "java.lang.IllegalStateException: ...".
+function firstInstrumentationError(stdout) {
+  const lines = stdout.split("\n");
+  const i = lines.findIndex((l) => /^\s*(Error|Failure) in \w+\(/.test(l));
+  if (i < 0) return null;
+  const next = lines.slice(i + 1).find((l) => l.trim());
+  return next ? next.trim().slice(0, 300) : null;
+}
+
 // ---------------------------------------------------------------------------
 // Animations
 // ---------------------------------------------------------------------------
@@ -616,7 +635,22 @@ function injectFiles(appModule, metadata, testContent) {
     console.log(`   Injected TestHooks hook into ${path.relative(appModule.dir, navHostFile)}`);
   }
 
-  // 3. QuiverCapture.kt (always overwrite, always delete afterwards)
+  // 3. Instrumented-test dependencies the generated test needs, if the app
+  // module doesn't declare them (restored with everything else).
+  const buildFile = ["build.gradle.kts", "build.gradle"]
+    .map((f) => path.join(appModule.dir, f))
+    .find((f) => fs.existsSync(f));
+  if (buildFile) {
+    const buildOriginal = fs.readFileSync(buildFile, "utf-8");
+    const added = addTestDependencies(buildOriginal);
+    if (added) {
+      fs.writeFileSync(buildFile, added.content, "utf-8");
+      injections.push({ type: "modify", path: buildFile, original: buildOriginal });
+      console.log(`   Added test dependencies for this run: ${added.names.join(", ")}`);
+    }
+  }
+
+  // 4. QuiverCapture.kt (always overwrite, always delete afterwards)
   const flowMapCapturePath = path.join(testJavaRoot, "QuiverCapture.kt");
   if (fs.existsSync(flowMapCapturePath)) {
     const backup = fs.readFileSync(flowMapCapturePath, "utf-8");
@@ -628,6 +662,74 @@ function injectFiles(appModule, metadata, testContent) {
   fs.writeFileSync(flowMapCapturePath, testContent, "utf-8");
 
   return injections;
+}
+
+// Instrumented-test libraries QuiverCapture.kt uses: what to add, and how to
+// tell one is already there (in an androidTestImplementation line, by
+// coordinate or by version-catalog alias).
+const TEST_DEPENDENCIES = [
+  { name: "Compose ui-test-junit4", present: /ui[.-]test[.-]junit4/, line: '"androidx.compose.ui:ui-test-junit4"', needsBom: true },
+  { name: "androidx.test.ext:junit", present: /androidx[.-]test[.-]ext|androidx[.-]junit\b|ext[.-]junit/, line: '"androidx.test.ext:junit:1.3.0"' },
+  { name: "androidx.test:runner", present: /androidx[.-]test[.:-]runner|test[.-]runner\b|espresso/, line: '"androidx.test:runner:1.7.0"' },
+  // Compose's ui-test pulls in an older Espresso that calls
+  // InputManager.getInstance, which Android 16 (API 36) removed, so every
+  // test fails. Espresso 3.7 and AndroidX Test 1.7 fixed that.
+  { name: "Espresso 3.7", present: /espresso/, line: '"androidx.test.espresso:espresso-core:3.7.0"' },
+  { name: "junit", present: /\bjunit[:"']|libs\.junit\b|androidx[.-]junit\b|ext[.-]junit/, line: '"junit:junit:4.13.2"' },
+];
+
+/**
+ * Add the instrumented-test dependencies QuiverCapture.kt needs to an app
+ * module's build file (Kotlin or Groovy DSL; the same call syntax works in
+ * both). Only the missing ones are added, at the end of the top-level
+ * dependencies { } block. ui-test-junit4 has no version of its own, so it's
+ * added with the module's Compose BOM; without a BOM it's left out and the
+ * build will say so.
+ *
+ * Returns { content, names } or null when nothing is missing.
+ */
+function addTestDependencies(content) {
+  const androidTestLines = content
+    .split("\n")
+    .filter((l) => /^\s*androidTestImplementation\b/.test(l))
+    .join("\n");
+  const missing = TEST_DEPENDENCIES.filter((d) => !d.present.test(androidTestLines));
+  if (missing.length === 0) return null;
+
+  const block = /^dependencies\s*\{/m.exec(content);
+  if (!block) return null;
+  const close = matchingBrace(content, block.index + block[0].length - 1);
+  if (close < 0) return null;
+
+  const bom = /platform\(\s*[^()]*compose[.-]bom[^()]*\)/.exec(content);
+  const lines = [];
+  const names = [];
+  if (missing.some((d) => d.needsBom) && bom && !/androidTestImplementation\s*\(\s*(platform\(|composeBom)/.test(androidTestLines)) {
+    lines.push(`androidTestImplementation(${bom[0]})`);
+  }
+  for (const d of missing) {
+    if (d.needsBom && !bom) continue;
+    lines.push(`androidTestImplementation(${d.line})`);
+    names.push(d.name);
+  }
+  if (names.length === 0) return null;
+
+  const insert = `\n    // [quiver-injected] instrumented-test dependencies for QuiverCapture.kt\n${lines.map((l) => `    ${l}`).join("\n")}\n`;
+  return { content: content.slice(0, close) + insert + content.slice(close), names };
+}
+
+// Index of the } matching the { at open, skipping strings and comments.
+function matchingBrace(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "/") { const nl = text.indexOf("\n", i); if (nl < 0) return -1; i = nl; continue; }
+    if (c === "/" && text[i + 1] === "*") { const e = text.indexOf("*/", i + 2); if (e < 0) return -1; i = e + 1; continue; }
+    if (c === '"' || c === "'") { const q = c; i++; while (i < text.length && text[i] !== q) { if (text[i] === "\\") i++; i++; } continue; }
+    if (c === "{") depth++;
+    else if (c === "}") { depth--; if (depth === 0) return i; }
+  }
+  return -1;
 }
 
 function testHooksSource(packageName) {
@@ -717,6 +819,8 @@ function detectIndent(source, anchorIdx) {
 
 module.exports = {
   crawlAndScreenshotAndroid,
+  addTestDependencies,
+  firstInstrumentationError,
   // Device/build helpers reused by the native recorder (src/android-recorder.js).
   findAppModule,
   extractProjectMetadata,
