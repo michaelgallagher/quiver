@@ -87,6 +87,7 @@ A web map with no start pages, tabs or visit order (a static map built without `
 - Each column starts with the section's entry page: the page other sections link to most, then the one that reaches most of its section, then the most-linked page overall. Its badge shows the section path instead of START. Larger sections come first.
 - Pages the entry page doesn't link to hang under it after the pages it does link to, wrapping into a grid when there are many. Static analysis often finds few links inside a section, so this keeps a section compact instead of one long row.
 - Links between sections are cross-column links, hidden until you point at a page.
+- When there are many sections, the columns wrap into bands stacked top to bottom. Columns keep their order, filling each band left to right, and the number of bands is the one that makes the whole map closest to a 16:10 shape. Native maps and maps with `--from` start pages stay on one band.
 
 Maps with `--from` start pages are laid out from those pages instead.
 

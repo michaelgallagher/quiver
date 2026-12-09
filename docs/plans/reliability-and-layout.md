@@ -426,7 +426,18 @@ Tests: the determinism check passes on all 12 fixtures, which clears 9 known gap
 
 Real maps: native and section-column maps are unchanged. Six dagre-laid scenario and web maps move slightly, because dagre now sees a different order. For example, nhsapp-nav: crossings 21 → 24, area 15.1M → 13.2M. breast-screening: crossings 2 → 0. Two small recordings grow by 0.2–0.3M.
 
-*Where Phase 3 stands.* All layout fixtures pass except the revisited-row gap above. The two static web maps are wide for their height (see 3.9). The "maps look hand-drawn" check is the maintainer's.
+*Where Phase 3 stands.* All layout fixtures pass except the revisited-row gap above. The two static web maps' section columns now wrap into bands (see the follow-up to 3.9). The "maps look hand-drawn" check is the maintainer's.
+
+**Follow-up to 3.9: section columns wrap into bands (2026-12-09).** Step 3.9 left both static web maps as one long band of columns. When every column of a map is a URL section column, the layout now wraps the placed columns into bands stacked top to bottom (`wrapColumnsIntoBands` in `src/layout/index.js`). Columns keep their order and fill each band left to right. It tries each number of bands and keeps the one whose whole map is closest to 16:10. Only x and y change: rows, trees and grids inside a column are as before. Bands are two row gaps apart. Native maps, maps with a shelf and maps with `--from` start pages stay on one band.
+
+| Map (local, re-ranked) | Bands | Canvas | Aspect | Area | Crossings (all links) | Upward (all links) |
+|---|---|---|---|---|---|---|
+| Web, 326 pages | 1 → 3 | 24608×2695 → 12260×5995 | 9.1 → 2.0 | 66.3M → 73.5M | 4139 → 3518 | 112 → 84 |
+| Web, 246 pages | 1 → 3 | 18500×2695 → 9172×6390 | 6.9 → 1.4 | 49.9M → 58.6M | 915 → 753 | 48 → 47 |
+
+Crossings and upward links fall because links between sections are shorter. The crossings shown by default, inside sections, are unchanged (140 and 244). Area rises by 7–9M because a short column next to a tall one leaves space below it. The 326-page map comes out at 2.0 rather than 1.6, because three bands are the closest whole number. Its third band holds three small columns at the bottom left, under the legend at fit-to-screen. No other map changes.
+
+Tests: a new test in `test/web-sections.test.js` lays out 16 sections. It checks that they wrap into more than one band, that columns fill bands in order, that no cards overlap, and that the map is less than 3 times as wide as it is tall. It fails on the code before this change.
 
 ## Phase 4: find and explain missing screens
 

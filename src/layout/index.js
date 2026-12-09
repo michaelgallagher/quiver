@@ -302,6 +302,67 @@
         || a.i - b.i);
   }
 
+  // Wrap columns, already placed left to right on one band, into several
+  // bands stacked top to bottom. Columns keep their order and fill each band
+  // left to right. The number of bands is the one whose overall shape is
+  // closest to BAND_TARGET_ASPECT (width / height). Only x and y change.
+  const BAND_TARGET_ASPECT = 1.6;
+  function bandsFor(placed, bandCount, columnGap) {
+    const total = placed[placed.length - 1].right - placed[0].left;
+    const limit = Math.max(total / bandCount, ...placed.map(p => p.right - p.left));
+    const bands = [[]];
+    let width = 0;
+    placed.forEach(p => {
+      const w = p.right - p.left;
+      const band = bands[bands.length - 1];
+      if (band.length > 0 && width + columnGap + w > limit + 1) {
+        bands.push([p]);
+        width = w;
+      } else {
+        band.push(p);
+        width += (band.length > 1 ? columnGap : 0) + w;
+      }
+    });
+    return bands;
+  }
+  function wrapColumnsIntoBands(layoutNodes, placed, columnGap, bandGap) {
+    if (placed.length < 2) return;
+    const extent = (p) => {
+      let top = Infinity, bottom = -Infinity;
+      p.ids.forEach(id => {
+        const n = layoutNodes[id];
+        top = Math.min(top, n.y - n.height / 2);
+        bottom = Math.max(bottom, n.y + n.height / 2);
+      });
+      return { top, bottom };
+    };
+    placed.forEach(p => Object.assign(p, extent(p)));
+    const top0 = Math.min(...placed.map(p => p.top));
+    const shape = (bands) => {
+      const width = Math.max(...bands.map(b => b[b.length - 1].right - b[0].left));
+      const height = bands.reduce((sum, b) => sum + Math.max(...b.map(p => p.bottom)) - top0, 0)
+        + bandGap * (bands.length - 1);
+      return width / height;
+    };
+    let best = null;
+    for (let count = 1; count <= placed.length; count++) {
+      const bands = bandsFor(placed, count, columnGap);
+      const score = Math.abs(Math.log(shape(bands) / BAND_TARGET_ASPECT));
+      if (!best || score < best.score - 1e-9) best = { bands, score };
+      if (bands.length === placed.length) break;
+    }
+    let bandTop = top0;
+    best.bands.forEach(band => {
+      const dx = placed[0].left - band[0].left;
+      const dy = bandTop - top0;
+      band.forEach(p => p.ids.forEach(id => {
+        layoutNodes[id].x += dx;
+        layoutNodes[id].y += dy;
+      }));
+      bandTop += Math.max(...band.map(p => p.bottom)) - top0 + bandGap;
+    });
+  }
+
   // The shelf for screens no start screen reaches: a labelled box around
   // those cards. `ids` are the shelf's nodes; only those in `nodes` count.
   const SHELF_LABEL = "Not reachable from a start screen";
@@ -748,6 +809,7 @@
         shelfColumns.forEach(col => shelf.push(...[].concat(...Object.values(col.rankIds))));
 
         let currentLeft = MARGIN_X;
+        const placedColumns = []; // { col, ids, left, right } in placement order
         [...mainColumns, ...shelfColumns].forEach((col, colIndex) => {
           if (colIndex === mainColumns.length && colIndex > 0) currentLeft += 2 * SHELF_PAD;
           const ids = [].concat(...Object.values(col.rankIds));
@@ -762,9 +824,17 @@
           const left = Math.min(...Object.values(merged).map(m => m[0]));
           const right = Math.max(...Object.values(merged).map(m => m[1]));
           roots.forEach((r, i) => placeFrom(r, currentLeft - left + offsets[i]));
+          placedColumns.push({ col, ids, left: currentLeft, right: currentLeft + right - left });
           currentLeft += right - left + COLUMN_GAP;
         });
         if (Object.keys(displayRow).length > 0) stackRows(rowOf);
+
+        // Section columns (static web maps, plan Phase 3.9) can run to dozens,
+        // which makes one very long band. Wrap them into bands, in order, so
+        // the whole map comes out about as wide as a screen's shape.
+        const sectionMap = mainColumns.length > 1 && shelfColumns.length === 0 && overflowIds.length === 0
+          && mainColumns.every(col => byId[col.owner] && byId[col.owner].section !== undefined);
+        if (sectionMap) wrapColumnsIntoBands(layoutNodes, placedColumns, COLUMN_GAP, 2 * RANK_GAP);
 
         // Overflow column: pack unranked nodes into a rightmost column so
         // they stay visible. They keep whatever Y dagre assigned, so if a

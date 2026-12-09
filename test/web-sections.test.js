@@ -120,3 +120,29 @@ test("section columns don't depend on node or edge order", () => {
   reversed.nodes.reverse();
   assert.equal(sig(assignSectionColumns(reversed).graph), sig(forward));
 });
+
+test("many section columns wrap into bands, in order, without overlapping", () => {
+  const { layoutPositions } = require("../src/layout/positions");
+  const specs = [];
+  const names = Array.from({ length: 16 }, (_, i) => `s${String(i).padStart(2, "0")}`);
+  for (const s of names) specs.push(`/${s}/a>/${s}/b`, `/${s}/b>/${s}/c`);
+  const { graph } = assignSectionColumns(graphFrom(specs));
+  const pos = layoutPositions(graph, {});
+  const starts = graph.nodes.filter((n) => n.isStartNode).sort((a, b) => a.startOrder - b.startOrder);
+  const bandTops = [...new Set(starts.map((n) => pos[n.id].y))];
+  assert.ok(bandTops.length > 1, "all columns are on one band");
+  // Columns fill each band left to right, then the next band down.
+  for (let i = 1; i < starts.length; i++) {
+    const a = pos[starts[i - 1].id], b = pos[starts[i].id];
+    assert.ok(b.y > a.y || (b.y === a.y && b.x > a.x), `${starts[i].id} is out of order`);
+  }
+  const boxes = Object.values(pos);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+    assert.ok(apart, "two cards overlap");
+  }
+  const w = Math.max(...boxes.map((b) => b.x + b.w)) - Math.min(...boxes.map((b) => b.x));
+  const h = Math.max(...boxes.map((b) => b.y + b.h)) - Math.min(...boxes.map((b) => b.y));
+  assert.ok(w / h < 3, `map is ${(w / h).toFixed(1)} times as wide as it is tall`);
+});
