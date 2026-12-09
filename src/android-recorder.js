@@ -367,7 +367,7 @@ async function startAndroidRecording({
       `\n   Graph: ${graph.nodes.length} nodes, ${graph.edges.length} edges`,
     );
     console.log(`   Building viewer...`);
-    await buildViewer(graph, mapOutputDir, true, null, {
+    const { coverage } = await buildViewer(graph, mapOutputDir, true, null, {
       name,
       title: title || path.basename(prototypePath),
       rootOutputDir: name ? outputDir : null,
@@ -387,6 +387,7 @@ async function startAndroidRecording({
         nodeCount: graph.nodes.length,
         edgeCount: graph.edges.length,
         hasScreenshots: true,
+        ...(coverage ? { coverage } : {}),
       };
       fs.mkdirSync(mapOutputDir, { recursive: true });
       fs.writeFileSync(

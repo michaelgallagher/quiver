@@ -137,7 +137,60 @@ function finishCaptureStatus(graph, hasScreenshots) {
   return { graph: changed ? { ...graph, nodes } : graph, changed };
 }
 
+/**
+ * Coverage of a finished map (plan Phase 4.2): how many screens were found,
+ * captured and not captured, with the misses grouped by reason, most first.
+ * "captured" counts only clean captures; a page captured with a problem (an
+ * HTTP error page) counts as failed under its reason. Returns null for maps
+ * without screenshots.
+ */
+function summarizeCoverage(graph, hasScreenshots) {
+  if (!hasScreenshots) return null;
+  const counts = new Map();
+  let captured = 0;
+  let failed = 0;
+  let unreachable = 0;
+  for (const n of graph.nodes) {
+    if (n.captureStatus === "captured") { captured++; continue; }
+    if (n.captureStatus === "failed") failed++;
+    else unreachable++;
+    const reason = n.captureReason || "unknown";
+    counts.set(reason, (counts.get(reason) || 0) + 1);
+  }
+  const byReason = [...counts]
+    .map(([reason, count]) => ({
+      reason,
+      status: (reasonInfo(reason) || REASONS.unknown).status,
+      count,
+    }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+  return {
+    found: graph.nodes.length,
+    captured,
+    notCaptured: failed + unreachable,
+    failed,
+    unreachable,
+    byReason,
+  };
+}
+
+// Console lines for a coverage summary, for the end of a run.
+function formatCoverage(coverage) {
+  if (!coverage) return [];
+  const lines = [
+    `Coverage: ${coverage.captured} of ${coverage.found} screens captured` +
+      (coverage.notCaptured ? `, ${coverage.notCaptured} not (${coverage.failed} failed, ${coverage.unreachable} unreachable)` : ""),
+  ];
+  for (const { reason, count } of coverage.byReason) {
+    const info = reasonInfo(reason) || REASONS.unknown;
+    lines.push(`  ${String(count).padStart(4)}  ${reason.padEnd(22)} ${info.text}`);
+  }
+  return lines;
+}
+
 module.exports = {
+  summarizeCoverage,
+  formatCoverage,
   REASONS,
   reasonInfo,
   markCaptured,

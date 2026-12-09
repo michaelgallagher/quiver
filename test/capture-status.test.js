@@ -91,3 +91,53 @@ test("android: skipped screens carry the reason the test plan skipped them", () 
   const codes = Object.fromEntries(skipped.map((s) => [s.id, s.code]));
   assert.deepEqual(codes, { phantom: "no-route" });
 });
+
+test("coverage summary: counts and reasons, most first", () => {
+  const { summarizeCoverage, formatCoverage } = require("../src/capture-status");
+  const { graph } = finishCaptureStatus({
+    nodes: [
+      { id: "/a", urlPath: "/a", type: "page", screenshot: "a.png" },
+      { id: "/b", urlPath: "/b", type: "page", screenshot: "b.png" },
+      { id: "/c", urlPath: "/c", type: "page" },
+      { id: "/d", urlPath: "/d", type: "page" },
+      { id: "Safari", type: "safari" },
+      { id: "https://x.test/e", urlPath: "https://x.test/e", type: "web-page", screenshot: "e.png", error: "HTTP 404" },
+    ],
+    edges: [],
+  }, true);
+  const c = summarizeCoverage(graph, true);
+  assert.deepEqual(
+    { found: c.found, captured: c.captured, notCaptured: c.notCaptured, failed: c.failed, unreachable: c.unreachable },
+    { found: 6, captured: 2, notCaptured: 4, failed: 1, unreachable: 3 },
+  );
+  assert.deepEqual(c.byReason.map((r) => [r.reason, r.count, r.status]), [
+    ["unknown", 2, "unreachable"],
+    ["external", 1, "unreachable"],
+    ["http-404", 1, "failed"],
+  ]);
+  assert.match(formatCoverage(c)[0], /2 of 6 screens captured, 4 not \(1 failed, 3 unreachable\)/);
+  assert.equal(summarizeCoverage(graph, false), null);
+});
+
+test("buildViewer returns coverage and keeps the statuses in graph-data.json", async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { buildViewer } = require("../src/build-viewer");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "quiver-cov-"));
+  try {
+    const { coverage } = await buildViewer({
+      nodes: [
+        { id: "/a", urlPath: "/a", type: "page", screenshot: "a.png" },
+        { id: "/b", urlPath: "/b", type: "page" },
+      ],
+      edges: [{ from: "/a", to: "/b" }],
+    }, dir, true, null, { quiet: true });
+    assert.equal(coverage.captured, 1);
+    assert.equal(coverage.notCaptured, 1);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, "graph-data.json"), "utf8"));
+    assert.equal(saved.nodes.find((n) => n.id === "/b").captureReason, "unknown");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

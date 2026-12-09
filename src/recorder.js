@@ -435,7 +435,7 @@ async function startRecording({
       const viewerViewport = viewport || { width: 1280, height: 800 };
 
       console.log(`   Building viewer...`);
-      await buildViewer(graph, mapOutputDir, true, viewerViewport, {
+      const { coverage } = await buildViewer(graph, mapOutputDir, true, viewerViewport, {
         name,
         rootOutputDir: name ? outputDir : null,
       });
@@ -454,6 +454,7 @@ async function startRecording({
           nodeCount: graph.nodes.length,
           edgeCount: graph.edges.length,
           hasScreenshots: true,
+          ...(coverage ? { coverage } : {}),
         };
         fs.writeFileSync(
           path.join(mapOutputDir, "meta.json"),

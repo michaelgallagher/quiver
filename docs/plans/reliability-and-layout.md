@@ -506,6 +506,14 @@ Previewed on the saved maps without rewriting them, most are fully captured. The
 
 Tests: `test/capture-status.test.js` (6 tests) covers the finishing pass for web, scenario, external, older iOS and jump-off error nodes, keeping a pipeline's reason, maps without screenshots, the reason vocabulary, and the Android test plan's skip reasons. Pipeline code that drives a browser or device isn't covered by unit tests. It was checked by loading the modules, and by the viewer and smoke tests.
 
+**4.2 Coverage summary (2026-12-09).** `summarizeCoverage` in `src/capture-status.js` counts the screens found, captured and not captured (failed and unreachable), and groups the misses by reason, most first. `buildViewer` works it out after the capture statuses are finished, prints it at the end of every run, and returns it. Every pipeline that writes `meta.json` (static web, native, scenario, combined scenarios, the three recorders and `quiver upgrade`) saves it as `coverage`. The collection index shows "N of M captured" on each card. The viewer header shows the same count, with a link to a list of uncaptured screens grouped by reason. Choosing one goes to it and opens its panel. The list reuses the hidden-pages popover, so it has the same focus trap, Escape and click-outside behaviour.
+
+A page captured with a problem (an HTTP error page) counts as not captured, under its reason.
+
+Fixed on the way: scenario runs wrote `graph-data.json` again after building the viewer, with the graph as the runner made it. That undid what the build adds, including the capture statuses from 4.1 and the section and start columns from Phase 3, because the viewer reads `graph-data.json` before its inline copy. Both writes (per scenario and combined) are gone. `buildViewer` already writes the file.
+
+Tests: two more in `test/capture-status.test.js`, for the counts and order of reasons, and for `buildViewer` returning coverage and keeping the statuses in `graph-data.json`. The header, list and panel were checked in a browser on the 91-screen iOS map: "75 of 91 captured, 16 not", one NO ROUTE group of 16, no page errors.
+
 ## Phase 5: faster native capture
 
 Measure first. `src/phase-timer.js` already times each phase. Write those timings into `meta.json` and record a baseline for the local iOS and Android prototypes, from both cold and warm starts.

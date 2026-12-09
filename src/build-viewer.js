@@ -2,7 +2,12 @@ const fs = require("fs");
 const path = require("path");
 const { dropDanglingEdges } = require("./drop-dangling-edges");
 const { assignSectionColumns, assignStartColumns } = require("./web-sections");
-const { finishCaptureStatus, REASONS: CAPTURE_REASONS } = require("./capture-status");
+const {
+  finishCaptureStatus,
+  summarizeCoverage,
+  formatCoverage,
+  REASONS: CAPTURE_REASONS,
+} = require("./capture-status");
 
 // Stamped onto meta.json so the upgrade command can decide whether a map
 // needs migration or just a straight rebake. Bump on breaking shape changes
@@ -21,7 +26,8 @@ async function buildViewer(
   viewport,
   options = {},
 ) {
-  const { name, title, rootOutputDir } = options;
+  // quiet: don't print the coverage summary (tests and measuring).
+  const { name, title, rootOutputDir, quiet = false } = options;
   fs.mkdirSync(outputDir, { recursive: true });
 
   // Links to pages that aren't on the map (beyond the crawl's reach) are
@@ -37,6 +43,10 @@ async function buildViewer(
   // Every node on a map with screenshots gets a capture status and a reason
   // (plan Phase 4.1). Pipelines set what they know; this fills in the rest.
   ({ graph } = finishCaptureStatus(graph, hasScreenshots));
+  const coverage = summarizeCoverage(graph, hasScreenshots);
+  if (coverage && !quiet) {
+    for (const line of formatCoverage(coverage)) console.log(`   ${line}`);
+  }
 
   // Read saved positions and hidden nodes if they exist (regeneration merge).
   // Both are persisted to disk by the server (PUT /api/maps/:name/{positions,hidden}).
@@ -158,6 +168,9 @@ async function buildViewer(
       if (fs.existsSync(stalePath)) fs.unlinkSync(stalePath);
     }
   }
+
+  // Callers add this to meta.json (null on maps without screenshots).
+  return { coverage };
 }
 
 /**
@@ -212,6 +225,8 @@ function renderMapShell({
         ${backLink}
         <h1>${displayTitle ? `<span class="scenario-name">${escapeHtmlForAttr(displayTitle)}</span>` : "Quiver"}</h1>
         <span id="node-count" aria-live="polite" aria-atomic="true"></span>
+        <span id="coverage-summary" hidden></span>
+        <button id="coverage-btn" type="button" onclick="showCoverageListPopover()" aria-haspopup="dialog" aria-expanded="false" hidden></button>
       </div>
     </div>
     <div class="toolbar-row">
@@ -687,6 +702,47 @@ body {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* Coverage (plan Phase 4.2): captured count, and a link to the list of
+ * screens that weren't captured. */
+#coverage-summary {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+#coverage-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--accent-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+#coverage-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.hidden-list-popover.coverage-popover { max-width: 420px; max-height: 70vh; }
+.hidden-list-popover .cov-group { padding: 6px 10px 2px; border-top: 1px solid var(--border-popover-2); }
+.hidden-list-popover .cov-group:first-of-type { border-top: none; }
+.hidden-list-popover .cov-group h3 { margin: 4px 0 2px; font-size: 12px; font-weight: 600; }
+.hidden-list-popover .cov-why { margin: 0 0 4px; font-size: 12px; color: var(--text-meta-faint); }
+.hidden-list-popover .cov-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-link);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hidden-list-popover .cov-open:hover { text-decoration: underline; }
 
 /* Visible focus rings on all keyboard-reachable controls. Uses
  * :focus-visible so mouse clicks don't draw the ring but keyboard
@@ -2403,6 +2459,7 @@ function generateViewerJs() {
     // Update node count
     document.getElementById('node-count').textContent =
       Object.keys(layoutNodes).length + ' pages, ' + layoutEdges.length + ' connections';
+    showCoverageSummary();
 
     // Populate hub filter — show only when there are multiple hubs
     const hubs = [...new Set(graph.nodes.map(n => n.hub).filter(Boolean))];
@@ -3071,17 +3128,29 @@ function generateViewerJs() {
   // open, trapped while it remains, and returned to the toolbar trigger
   // on close. The popover is small enough that "modal" semantics work
   // even though the canvas stays visually behind it.
+  // The same popover also lists screens that weren't captured (kind
+  // 'coverage', opened from #coverage-btn), so it shares the focus trap,
+  // Escape and click-outside handling.
   let _hiddenPopoverEl = null;
   let _hiddenPopoverTrigger = null;
+  let _popoverKind = 'hidden';
 
-  window.showHiddenListPopover = function() {
+  window.showHiddenListPopover = function() { openListPopover('hidden', 'show-all-btn'); };
+  window.showCoverageListPopover = function() { openListPopover('coverage', 'coverage-btn'); };
+
+  function openListPopover(kind, triggerId) {
     hideNodeContextMenu();
-    if (_hiddenPopoverEl) { hideHiddenListPopover({ returnFocus: true }); return; }
-    const btn = document.getElementById('show-all-btn');
+    if (_hiddenPopoverEl) {
+      const sameKind = _popoverKind === kind;
+      hideHiddenListPopover({ returnFocus: sameKind });
+      if (sameKind) return;
+    }
+    const btn = document.getElementById(triggerId);
     if (!btn) return;
+    _popoverKind = kind;
     _hiddenPopoverTrigger = btn;
     const pop = document.createElement('div');
-    pop.className = 'hidden-list-popover';
+    pop.className = 'hidden-list-popover' + (kind === 'coverage' ? ' coverage-popover' : '');
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-modal', 'true');
     pop.setAttribute('aria-labelledby', 'hlp-title');
@@ -3091,18 +3160,57 @@ function generateViewerJs() {
     updateHiddenListPopover();
     // Position below the toolbar button
     const r = btn.getBoundingClientRect();
-    pop.style.left = Math.max(8, r.right - pop.offsetWidth) + 'px';
+    pop.style.left = (kind === 'coverage'
+      ? Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))
+      : Math.max(8, r.right - pop.offsetWidth)) + 'px';
     pop.style.top = (r.bottom + 4) + 'px';
     btn.setAttribute('aria-expanded', 'true');
     pop.addEventListener('keydown', handleHiddenPopoverKeydown);
     // Move focus to the first interactive element (Restore all when
     // hidden nodes exist; otherwise the dialog itself).
-    const firstFocus = pop.querySelector('.hlp-restore-all, .hlp-restore') || pop;
+    const firstFocus = pop.querySelector('.hlp-restore-all, .hlp-restore, .cov-open') || pop;
     try { firstFocus.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
-  };
+  }
+
+  // Screens without a clean capture, grouped by reason, most first.
+  function coverageGroups() {
+    const groups = {};
+    graph.nodes.forEach(n => {
+      if (!n.captureStatus || n.captureStatus === 'captured') return;
+      const reason = n.captureReason || 'unknown';
+      (groups[reason] = groups[reason] || []).push(n);
+    });
+    return Object.keys(groups)
+      .map(reason => ({ reason, nodes: groups[reason] }))
+      .sort((a, b) => b.nodes.length - a.nodes.length || (a.reason < b.reason ? -1 : 1));
+  }
+
+  // Header: "75 of 91 captured" and a "16 not captured" button. Maps
+  // without screenshots (or built before capture statuses) show neither.
+  let _coverageShown = false;
+  function showCoverageSummary() {
+    if (_coverageShown) return;
+    _coverageShown = true;
+    if (!hasScreenshots || !graph.nodes.some(n => n.captureStatus)) return;
+    const total = graph.nodes.length;
+    const captured = graph.nodes.filter(n => n.captureStatus === 'captured').length;
+    const missing = total - captured;
+    const summary = document.getElementById('coverage-summary');
+    summary.textContent = missing === 0
+      ? 'All ' + total + ' captured'
+      : captured + ' of ' + total + ' captured,';
+    summary.hidden = false;
+    if (missing > 0) {
+      const btn = document.getElementById('coverage-btn');
+      btn.textContent = missing + ' not';
+      btn.setAttribute('aria-label', 'List the ' + missing + ' screens that weren\u2019t captured');
+      btn.hidden = false;
+    }
+  }
 
   function updateHiddenListPopover() {
     if (!_hiddenPopoverEl) return;
+    if (_popoverKind === 'coverage') { updateCoverageListPopover(); return; }
     const ids = [...hiddenNodes];
     const labelById = {};
     graph.nodes.forEach(n => { labelById[n.id] = n.label; });
@@ -3125,6 +3233,33 @@ function generateViewerJs() {
     // Wire per-row Restore buttons
     _hiddenPopoverEl.querySelectorAll('.hlp-restore').forEach(b => {
       b.addEventListener('click', () => restoreNode(b.dataset.nodeId));
+    });
+  }
+
+  function updateCoverageListPopover() {
+    const groups = coverageGroups();
+    const count = groups.reduce((sum, g) => sum + g.nodes.length, 0);
+    let html = '<div class="hlp-header"><span id="hlp-title" class="hlp-title">'
+      + count + ' not captured</span></div>';
+    groups.forEach(g => {
+      const info = captureReasonInfo(g.reason);
+      html += '<section class="cov-group"><h3>' + escapeHtml(info.short) + ' (' + g.nodes.length + ')</h3>';
+      html += '<p class="cov-why">' + escapeHtml(info.text) + '</p><ul class="hlp-list">';
+      g.nodes.forEach(n => {
+        html += '<li><button type="button" class="cov-open" data-node-id="' + escapeHtml(n.id)
+          + '" title="' + escapeHtml(n.id) + '">' + escapeHtml(n.label || n.id) + '</button></li>';
+      });
+      html += '</ul></section>';
+    });
+    _hiddenPopoverEl.innerHTML = html;
+    _hiddenPopoverEl.querySelectorAll('.cov-open').forEach(b => {
+      b.addEventListener('click', () => {
+        const node = graph.nodes.find(n => n.id === b.dataset.nodeId);
+        hideHiddenListPopover();
+        if (!node) return;
+        focusNode(node.id);
+        showDetail(node);
+      });
     });
   }
 
@@ -3162,8 +3297,7 @@ function generateViewerJs() {
     _hiddenPopoverEl = null;
     const trigger = _hiddenPopoverTrigger;
     _hiddenPopoverTrigger = null;
-    const btn = document.getElementById('show-all-btn');
-    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
     if (opts && opts.returnFocus && trigger && document.body.contains(trigger)
         && typeof trigger.focus === 'function') {
       try { trigger.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
@@ -3362,7 +3496,7 @@ function generateViewerJs() {
   document.addEventListener('mousedown', (e) => {
     if (_nodeMenuEl && !_nodeMenuEl.contains(e.target)) hideNodeContextMenu();
     if (_hiddenPopoverEl && !_hiddenPopoverEl.contains(e.target)
-        && !e.target.closest('#show-all-btn')) hideHiddenListPopover();
+        && !e.target.closest('#show-all-btn, #coverage-btn')) hideHiddenListPopover();
   });
 
   document.addEventListener('keydown', (e) => {

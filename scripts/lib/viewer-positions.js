@@ -44,7 +44,7 @@ async function measureLayout(graph, opts = {}) {
   const { hasScreenshots = false, viewport = null } = opts;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "quiver-layout-"));
   try {
-    await buildViewer(graph, dir, hasScreenshots, viewport, { name: "measure", title: "measure" });
+    await buildViewer(graph, dir, hasScreenshots, viewport, { name: "measure", title: "measure", quiet: true });
     const browser = await getBrowser();
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     try {

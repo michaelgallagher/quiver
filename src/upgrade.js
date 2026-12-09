@@ -175,7 +175,7 @@ async function applyUpgrade(plan, outputDir) {
       ? { name: plan.name, title: meta.title, rootOutputDir: outputDir }
       : { title: meta.title };
 
-  await buildViewer(
+  const { coverage } = await buildViewer(
     graph,
     plan.dir,
     plan.hasScreenshots,
@@ -190,6 +190,8 @@ async function applyUpgrade(plan, outputDir) {
     updatedAt: new Date().toISOString(),
     viewerSchemaVersion: VIEWER_SCHEMA_VERSION,
   };
+  if (coverage) updatedMeta.coverage = coverage;
+  else delete updatedMeta.coverage;
   fs.writeFileSync(
     path.join(plan.dir, "meta.json"),
     JSON.stringify(updatedMeta, null, 2),

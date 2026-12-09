@@ -36,6 +36,8 @@ On a map with screenshots, every page or screen has a capture status (`captureSt
 | `external` | unreachable | Opens outside the prototype |
 | `unknown` | unreachable | The run didn't record why, which is usual for maps made before capture statuses |
 
+The header shows how many screens were captured, such as "75 of 91 captured, 16 not". "16 not" opens a list of the screens that weren't captured, grouped by reason with the most common first. Choose a screen in the list to go to it and open its panel. The same counts are printed at the end of every run and saved as `coverage` in the map's `meta.json` (`found`, `captured`, `notCaptured`, `failed`, `unreachable`, and `byReason`), and the collection index shows "N of M captured" on each map's card. A page captured with a problem, such as an HTTP error page, counts as not captured.
+
 The reasons are defined in [`src/capture-status.js`](../src/capture-status.js). Each pipeline records what it knows where it knows it, and the viewer build fills in the rest from what the map shows. Maps without screenshots have no capture status.
 
 ## Filters and toggles
@@ -157,7 +159,7 @@ quiver-output/
         ├── index.html        ← thin shell — references the shared assets above
         ├── graph-data.json   ← nodes + edges (the map's data)
         ├── runtime.json      ← viewport, generation id, saved positions/hidden
-        ├── meta.json         ← name, title, mode, scenario, counts, viewerSchemaVersion
+        ├── meta.json         ← name, title, mode, scenario, counts, coverage, viewerSchemaVersion
         ├── positions.json    ← (optional) manual layout overrides written by serve
         ├── hidden.json       ← (optional) curated hide set written by serve
         ├── sitemap.mmd       ← Mermaid sitemap source

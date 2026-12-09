@@ -229,7 +229,7 @@ async function generate(options) {
   // Step 6: Build the viewer
   timer.start("Viewer");
   console.log("6. Building interactive viewer...");
-  await buildViewer(graph, mapOutputDir, screenshots, viewport, {
+  const { coverage } = await buildViewer(graph, mapOutputDir, screenshots, viewport, {
     name,
     title: title || path.basename(prototypePath),
     rootOutputDir: name ? outputDir : null,
@@ -263,6 +263,7 @@ async function generate(options) {
       edgeCount: graph.edges.length,
       hasScreenshots: screenshots,
       runtimeCrawl,
+      ...(coverage ? { coverage } : {}),
     };
     fs.mkdirSync(mapOutputDir, { recursive: true });
     fs.writeFileSync(
@@ -454,7 +455,7 @@ async function generateNative(options) {
   // Step 5: Build the viewer
   timer.start("Viewer");
   console.log("5. Building interactive viewer...");
-  await buildViewer(graph, mapOutputDir, screenshots, null, {
+  const { coverage } = await buildViewer(graph, mapOutputDir, screenshots, null, {
     name,
     title: title || path.basename(prototypePath),
     rootOutputDir: name ? outputDir : null,
@@ -476,6 +477,7 @@ async function generateNative(options) {
       nodeCount: graph.nodes.length,
       edgeCount: graph.edges.length,
       hasScreenshots: Boolean(screenshots),
+      ...(coverage ? { coverage } : {}),
     };
     fs.mkdirSync(mapOutputDir, { recursive: true });
     fs.writeFileSync(
@@ -625,7 +627,7 @@ async function generateScenario(options) {
         ? `${title || name || "Scenario"}: ${result.name}`
         : title || result.name;
     console.log(`   Building viewer...`);
-    await buildViewer(result.graph, mapOutputDir, true, viewport, {
+    const { coverage } = await buildViewer(result.graph, mapOutputDir, true, viewport, {
       name: scenarioMapName,
       title: scenarioTitle,
       rootOutputDir: outputDir,
@@ -660,6 +662,7 @@ async function generateScenario(options) {
       edgeCount: result.graph.edges.length,
       hasScreenshots: true,
       crawlStats: result.crawlStats,
+      ...(coverage ? { coverage } : {}),
     };
     fs.mkdirSync(mapOutputDir, { recursive: true });
     fs.writeFileSync(
@@ -667,11 +670,8 @@ async function generateScenario(options) {
       JSON.stringify(meta, null, 2),
     );
 
-    // Write graph data
-    fs.writeFileSync(
-      path.join(mapOutputDir, "graph-data.json"),
-      JSON.stringify(result.graph, null, 2),
-    );
+    // graph-data.json is written by buildViewer, with the capture statuses
+    // and columns it adds. Writing result.graph here would undo those.
   }
 
   // When multiple scenarios are run, also build a combined map
@@ -710,7 +710,7 @@ async function generateScenario(options) {
       }
     }
 
-    await buildViewer(combinedGraph, combinedOutputDir, true, viewport, {
+    const { coverage: combinedCoverage } = await buildViewer(combinedGraph, combinedOutputDir, true, viewport, {
       name: combinedMapName,
       title: title || "Combined scenarios",
       rootOutputDir: outputDir,
@@ -729,14 +729,11 @@ async function generateScenario(options) {
       nodeCount: combinedGraph.nodes.length,
       edgeCount: combinedGraph.edges.length,
       hasScreenshots: true,
+      ...(combinedCoverage ? { coverage: combinedCoverage } : {}),
     };
     fs.writeFileSync(
       path.join(combinedOutputDir, "meta.json"),
       JSON.stringify(combinedMeta, null, 2),
-    );
-    fs.writeFileSync(
-      path.join(combinedOutputDir, "graph-data.json"),
-      JSON.stringify(combinedGraph, null, 2),
     );
   }
 

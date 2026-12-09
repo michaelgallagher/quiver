@@ -71,6 +71,7 @@ function generateIndexHtml(maps) {
             <span>${meta.nodeCount} pages</span>
             <span>${meta.edgeCount} connections</span>
             ${meta.hasScreenshots ? "<span>Screenshots</span>" : "<span>No screenshots</span>"}
+            ${meta.coverage ? `<span>${meta.coverage.captured} of ${meta.coverage.found} captured</span>` : ""}
             ${meta.scenario ? `<span class="map-card-scenario">${escapeHtml(meta.scenario)}</span>` : ""}
           </div>
           ${meta.from ? `<div class="map-card-from">From: ${escapeHtml(meta.from)}</div>` : ""}
