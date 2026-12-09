@@ -1,11 +1,9 @@
 # Deep-flow capture (NavigationLink chains inside sheets/covers)
 
-> **Status: planned, not started.** This is "fix B" from the iOS fast-path
-> capture-coverage investigation (2026-06-25). The cheaper companion fixes —
-> following `destinationView(for:)` delegation so hub screens stop appearing as
-> spurious "start" columns, and marking unreachable screens as **NOT CAPTURED**
-> in the map — have landed. This doc captures the remaining, larger fix so it can
-> be picked up later.
+> **Status: built and checked on a simulator (2026-12-09).** Implemented
+> as Phase 4.4 of [`reliability-and-layout.md`](reliability-and-layout.md). See
+> "What was built" at the end; it differs from the sketch below in one way
+> that matters: the parent view gets no new stored state.
 
 ## The issue
 
@@ -137,3 +135,55 @@ have direct analogues in the current sub-host path.
 - `src/swift-spike-runner.js` — capture loop + `captureStatus` marking (companion fix A).
 - Evidence: `PrescriptionOrderStep2View.swift` (`NHSNavigationButton { Step3View(...) }`),
   `PrescriptionsView.swift` (`.fullScreenCover { NavigationStack { Step2View } }`).
+
+## What was built (Phase 4.4)
+
+- **Parser.** `src/swift-parser.js` now reads `NavigationLink("Title") { Dest() }`,
+  `NavigationLink(destination: Dest()) { … }` and
+  `.navigationDestination(isPresented: $flag) { Dest() }` as push links. The
+  prototype had moved to these forms, so without this the chain had no edges
+  at all and there was nothing to drive.
+- **Detection** (`findCoverStack`). A `.sheet`/`.fullScreenCover` whose closure
+  has no parameters and starts with a plain `NavigationStack {` that calls the
+  sheet child. Closures with parameters (`{ item in … }`) are skipped, because
+  their values would be out of scope in the helper. So are stacks that already
+  have a `String` destination.
+- **Steps** (`planDeepFlow`). Breadth first along `link` edges from the root, so
+  each branch gets its own compound route. Each step is built by
+  `deepFlowInitCall`: the view's memberwise parameters (`viewRequiredParams`),
+  filled from the root call's argument of the same name (`flowData:`,
+  `isPresented:`), otherwise from `synthesizeSwiftValue`. A view with its own
+  `init`, a private property with no default, or a parameter that can't be
+  filled is left out, with its descendants, and the root is still captured.
+- **Injection** (`applyDeepFlowsToContent`). Only the `NavigationStack {` token
+  is replaced, with `QuiverDeepFlowStack(rootName:destination:) {`. That's a
+  generated `fileprivate` view added at the end of the parent's file. It owns
+  its own `NavigationPath` and, after 0.4 s, appends the route segments after
+  the root. The parent struct gets one `private func quiverDeepFlowDestination`
+  and no stored properties, so its memberwise init is unchanged. Guarded by
+  `// [quiver-deep-flow]` and restored by the usual cleanup. The backup now
+  keeps only the first copy of a file, so a file changed by both the sheet
+  trigger and this injection is restored to its original.
+- **Runner.** Deep-flow routes get 800 ms more settle time.
+
+Checked without a simulator: on the prototype, the plan gives Steps 3–6 the
+routes `prescriptions/PrescriptionOrderStep2View/…/StepNView`, and the
+rewritten parent file was read by eye. `test/swift-deep-flow.test.js` covers
+the parser forms, required params, detection (including the item-closure and
+`#Preview` cases), the route plan, and the rewrite (one token, helper placement,
+idempotence).
+
+**On the simulator (2026-12-09).** The prototype built with the injected code,
+all 28 routes captured, and Steps 2–6 of the prescription flow came out as
+five different, correct screens: pharmacy, medicines, notes, check details,
+confirmation. The prototype's source was restored afterwards. Getting there
+fixed two older bugs that the new routes exposed:
+
+- `findXcodeProject` picked an `.xcodeproj` folder with no project file in it
+  (Xcode user state left behind after a project was removed). Both finders now
+  skip those.
+- `findStoredProperties` stopped at the first nested type, so a struct starting
+  with `struct Stage { … }` looked like it had no properties and was
+  synthesized as `Type()`, which didn't compile. It now reads only the struct's
+  own statements, skips nested types, methods and statics, and gives up on a
+  struct with its own `init`.

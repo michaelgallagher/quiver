@@ -87,7 +87,7 @@ test("swift: every View struct in a file becomes a node", { todo: "parseSwiftFil
   }
 });
 
-test("swift: standard NavigationLink forms are detected", { todo: "only `NavigationLink { Dest() } label: { … }` is parsed" }, () => {
+test("swift: standard NavigationLink forms are detected", () => {
   const g = swiftGraph("swift-gaps");
   assert.ok(ids(g).has("TitleFormDestinationView"));
   assert.ok(ids(g).has("DestinationArgumentView"));

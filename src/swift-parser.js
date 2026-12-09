@@ -449,6 +449,52 @@ function extractPushLinks(content, result) {
     }
     result.pushLinks.push({ target, label });
   }
+
+  // NavigationLink("Title") { ViewName() }, and
+  // NavigationLink(destination: ViewName()) { label } (or with a title first).
+  // NavigationLink(value:) is a path link and is handled by the host's
+  // navigationDestination(for:), so it's skipped here.
+  const navLinkParenRe = /\bNavigationLink\s*\(/g;
+  while ((match = navLinkParenRe.exec(content)) !== null) {
+    const open = match.index + match[0].length - 1;
+    const close = findMatchingParen(content, open);
+    if (close === -1) continue;
+    const args = content.slice(open + 1, close);
+    if (/\bvalue\s*:/.test(args)) continue;
+    const titleMatch = args.match(/^\s*"([^"]+)"/);
+    let label = titleMatch ? titleMatch[1] : null;
+    const destArg = args.match(/\bdestination\s*:\s*/);
+    const trailing = nextTrailingClosure(content, close + 1);
+    let target = null;
+    if (destArg) {
+      target = findFirstDestinationView(args.slice(destArg.index + destArg[0].length));
+      if (!label && trailing) {
+        const textMatch = trailing.content.match(/\bText\s*\(\s*"([^"]+)"\s*\)/);
+        label = textMatch ? textMatch[1] : null;
+      }
+    } else if (titleMatch && trailing) {
+      target = findFirstDestinationView(trailing.content);
+    }
+    if (target) result.pushLinks.push({ target, label });
+  }
+
+  // .navigationDestination(isPresented: $flag) { ViewName() } — a push
+  // shown when a flag is set, often by a Continue button.
+  const navDestFlagRe = /\.navigationDestination\s*\(\s*isPresented\s*:\s*\$(\w+)\s*\)/g;
+  while ((match = navDestFlagRe.exec(content)) !== null) {
+    const trailing = nextTrailingClosure(content, match.index + match[0].length);
+    if (!trailing) continue;
+    const target = findFirstDestinationView(trailing.content);
+    if (target) result.pushLinks.push({ target, label: findTriggerLabel(content, match[1]) });
+  }
+}
+
+// The closure that directly follows pos (only whitespace between), or null.
+function nextTrailingClosure(source, pos) {
+  const rest = source.slice(pos);
+  const skip = rest.search(/\S/);
+  if (skip === -1 || rest[skip] !== "{") return null;
+  return extractClosureAt(source, pos + skip);
 }
 
 /**

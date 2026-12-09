@@ -114,6 +114,14 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     const totalRoutes = routePlan.allRoutes.length;
     console.log(`   Capturing ${totalRoutes} routes (${settleMs}ms settle)...`);
 
+    // Deep-flow steps wait for the cover to open, then push: give them longer.
+    const deepFlowRoutes = new Set(
+      (routePlan.deepFlowHosts || []).flatMap((h) => h.steps.map((s) => s.route)),
+    );
+    if (deepFlowRoutes.size > 0) {
+      console.log(`   ${deepFlowRoutes.size} of them are steps inside sheets or covers`);
+    }
+
     for (const { route, nodeId } of routePlan.allRoutes) {
       const node = graph.nodes.find((n) => n.id === nodeId);
       if (!node) continue;
@@ -147,7 +155,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
       }
 
       // Settle
-      await sleep(settleMs);
+      await sleep(settleMs + (deepFlowRoutes.has(route) ? 800 : 0));
 
       // Capture
       const destFile = path.join(screenshotsDir, `${sanitize(nodeId)}.png`);
@@ -266,7 +274,11 @@ function findXcodeProject(prototypePath) {
     .filter((w) => !w.includes(".xcodeproj/"));
   if (workspaces.length > 0) return workspaces[0];
 
-  const projects = globSync("*.xcodeproj", { cwd: prototypePath, absolute: true });
+  // A .xcodeproj folder with no project file (left behind by Xcode user
+  // state after a project is removed) can't be built, so skip it.
+  const projects = globSync("*.xcodeproj", { cwd: prototypePath, absolute: true })
+    .sort()
+    .filter((p) => fs.existsSync(path.join(p, "project.pbxproj")) || fs.existsSync(path.join(p, "project.xcproj")));
   if (projects.length > 0) return projects[0];
 
   throw new Error(`No Xcode project found in ${prototypePath}`);

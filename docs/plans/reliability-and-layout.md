@@ -540,6 +540,19 @@ With the handlers visible, `buildGraph` skips POST-only handlers: a POST handler
 
 Tests: the known-gap test for POST-only handlers is now a real test, and the web fixture's golden file changes as expected (the form links straight to its two destinations). `test/route-parser.test.js` (4 tests) covers route files in subfolders, nested callbacks, redirects through a variable, query strings, index renders, and keeping GET handlers.
 
+**4.4 iOS deep-flow capture (2026-12-09).** Implemented as described in [`deep-flow-capture.md`](deep-flow-capture.md), under "What was built". Two things turned up on the way:
+
+- *The chain had no edges.* The iOS prototype now writes its steps as `NavigationLink("Continue") { NextStep(...) }`, and some steps push with `.navigationDestination(isPresented:)`. The parser read neither, so today's parse had no links out of any step. That made it the known gap "standard NavigationLink forms are detected", which is now fixed, and its test passes. Flag-driven pushes are read too. On the prototype this adds 4 more push routes on the main stack as well as the deep-flow steps: 28 routes, up from 20.
+- *No new state in the parent.* The design doc's sketch added `@State var quiverPath` to the parent. That can change a view's memberwise initialiser and break callers in other files. Instead, only the `NavigationStack {` token is replaced, with a generated view that owns the path.
+
+The plan on the prototype gives the prescription flow's Steps 3–6 their own routes. Each step reuses the cover's own `flowData:` and `isPresented:` arguments. Step 1 stays unreached, which is correct.
+
+*On the simulator*, the prototype built with the injected code and all 28 routes captured. Steps 2–6 came out as five different, correct screens, which meets the design doc's acceptance criterion. The source was restored afterwards. Two older bugs surfaced and were fixed on the way: the project finder picked an empty `.xcodeproj` folder, and the value synthesizer treated a struct that starts with a nested type as having no properties.
+
+*Found, not fixed here.* The prototype has been reworked since the saved 91-screen map. Today's parse finds 109 screens, but only 28 routes, so 25 are captured and 72 have no route. 18 of those were captured in the old map, and 23 have no incoming link at all. Most are new "story journey" screens and screens behind the design system's home menu. This is a parser coverage gap, separate from deep flows. It's worth its own look, and the coverage summary now makes it visible.
+
+Tests: `test/swift-deep-flow.test.js` (6 tests). 249 tests: 242 pass, 7 known gaps, 0 fail.
+
 ## Phase 5: faster native capture
 
 Measure first. `src/phase-timer.js` already times each phase. Write those timings into `meta.json` and record a baseline for the local iOS and Android prototypes, from both cold and warm starts.

@@ -65,7 +65,10 @@ function detectNavigationStackPattern(prototypePath) {
 function injectQuiverRouteHandler(graph, prototypePath, parsedViews) {
   const backups = []; // { filePath, original }
 
+  // Keep only the first copy of each file: a later injection into a file
+  // that's already been changed must not overwrite the original on cleanup.
   function backup(filePath, content) {
+    if (backups.some((b) => b.filePath === filePath)) return;
     backups.push({ filePath, original: content });
   }
 
@@ -119,6 +122,10 @@ function injectQuiverRouteHandler(graph, prototypePath, parsedViews) {
     fs.writeFileSync(filePath, injected, "utf-8");
   }
 
+  // 8. Drive NavigationLink chains inside sheets and covers whose content is
+  // a plain NavigationStack (plan Phase 4.4, docs/plans/deep-flow-capture.md).
+  injectDeepFlowHosts(routePlan, backup);
+
   function cleanup() {
     for (const { filePath, original } of backups) {
       try {
@@ -148,6 +155,10 @@ function injectQuiverRouteHandler(graph, prototypePath, parsedViews) {
  *   routePlan.subNavigationHosts — Map<viewName, { viewName, pushRoutes, pushableViews }>
  *     Sub-NavigationStack hosts: sheet children that own their own NavigationStack(path:).
  *     Their push-reachable children get compound routes and dedicated injection.
+ *   routePlan.deepFlowHosts — [{ parentViewName, parentFile, rootViewName, steps }]
+ *     Sheets and covers whose content is a plain NavigationStack { Root(...) }
+ *     with a NavigationLink chain from Root. Each step is { viewName, route,
+ *     initCall }; see planDeepFlow.
  */
 function buildRoutePlan(graph, caseMap, parsedViews, prototypePath, hostViewName) {
   // Build adjacency: source → [{ target, edgeType }]
@@ -162,6 +173,7 @@ function buildRoutePlan(graph, caseMap, parsedViews, prototypePath, hostViewName
   const allRoutes = [];
   const sheetRoutes = [];
   const subNavigationHosts = new Map();
+  const deepFlowHosts = [];
 
   // BFS: for each level-1 node, collect its push-reachable descendants
   for (const [routeKey, viewName] of caseMap) {
@@ -203,6 +215,18 @@ function buildRoutePlan(graph, caseMap, parsedViews, prototypePath, hostViewName
             nodeId: targetNode.id,
           });
           allRoutes.push({ route: fullRoute, nodeId: targetNode.id });
+
+          // A sheet whose content is a plain NavigationStack { Child(...) }:
+          // drive the child's NavigationLink chain with an injected path.
+          if (!subNavigationHosts.has(targetNode.id) &&
+              !deepFlowHosts.some((h) => h.parentViewName === parentViewName && h.rootViewName === targetNode.id) &&
+              !viewOwnsNavigationStack(targetNode.id, parsedViews, prototypePath)) {
+            const deep = planDeepFlow(parentViewName, targetNode.id, fullRoute, adj, parsedViews, prototypePath);
+            if (deep) {
+              deepFlowHosts.push(deep);
+              for (const step of deep.steps) allRoutes.push({ route: step.route, nodeId: step.viewName });
+            }
+          }
 
           // If the sheet child owns its own NavigationStack, BFS its push children
           // to generate compound routes (e.g. profile/ProfileSwitcherView/AddCareProfileView).
@@ -265,7 +289,7 @@ function buildRoutePlan(graph, caseMap, parsedViews, prototypePath, hostViewName
 
   const pushableViews = new Set(dedupedPushRoutes.map((r) => r.viewName));
 
-  return { level1Routes, pushRoutes: dedupedPushRoutes, allRoutes, sheetRoutes, pushableViews, subNavigationHosts };
+  return { level1Routes, pushRoutes: dedupedPushRoutes, allRoutes, sheetRoutes, pushableViews, subNavigationHosts, deepFlowHosts };
 }
 
 /**
@@ -1103,6 +1127,315 @@ function extractNavigationStackPathVar(content) {
 }
 
 // ---------------------------------------------------------------------------
+// Deep flows: NavigationLink chains inside a sheet or cover (plan Phase 4.4)
+// ---------------------------------------------------------------------------
+//
+// A sheet or cover whose content is a plain NavigationStack { Root(...) }
+// (no path:) can't be driven by appending to a path, and the launch-args
+// runner can't tap a NavigationLink. So the `NavigationStack {` token is
+// replaced with a generated QuiverDeepFlowStack, which owns a path and, when
+// the -quiverRoute launch argument names the root, pushes the segments after
+// it. Each step is built by a helper in the parent view, so it can reuse the
+// root's arguments (flowData:, isPresented: …) where the names match. Nothing
+// else in the parent changes. Steps that can't be built are left out, so the
+// root is still captured as before.
+
+const DEEP_SENTINEL = "// [quiver-deep-flow]";
+
+function viewFilePath(viewName, parsedViews, prototypePath) {
+  const view = parsedViews && parsedViews.find((v) => v.viewName === viewName);
+  if (view && view.filePath) return view.filePath;
+  if (!prototypePath) return null;
+  const direct = globSync(`**/${viewName}.swift`, {
+    cwd: prototypePath, absolute: true, ignore: ["**/*Tests*/**", "**/Pods/**"],
+  });
+  if (direct.length > 0) return direct[0];
+  const all = globSync("**/*.swift", {
+    cwd: prototypePath, absolute: true, ignore: ["**/*Tests*/**", "**/Pods/**"],
+  });
+  const re = new RegExp(`\\bstruct\\s+${viewName}\\b`);
+  return all.find((f) => re.test(fs.readFileSync(f, "utf-8"))) || null;
+}
+
+// Index of the bracket closing the one at openIndex ( ( [ or { ), skipping
+// string literals and comments. -1 if it's never closed.
+function closingBracket(text, openIndex) {
+  const pairs = { "(": ")", "[": "]", "{": "}" };
+  const stack = [];
+  for (let i = openIndex; i < text.length; i++) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "/") { const nl = text.indexOf("\n", i); if (nl < 0) return -1; i = nl; continue; }
+    if (c === "/" && text[i + 1] === "*") { const e = text.indexOf("*/", i + 2); if (e < 0) return -1; i = e + 1; continue; }
+    if (c === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      continue;
+    }
+    if (pairs[c]) stack.push(pairs[c]);
+    else if (c === ")" || c === "]" || c === "}") {
+      if (stack.pop() !== c) return -1;
+      if (stack.length === 0) return i;
+    }
+  }
+  return -1;
+}
+
+// Split "a: x, b: f(1, 2)" at top-level commas into a Map of label → expr.
+// Unlabelled arguments make the call unusable (null).
+function parseCallArgs(argText) {
+  const parts = [];
+  let depth = 0, start = 0, inString = false;
+  for (let i = 0; i < argText.length; i++) {
+    const c = argText[i];
+    if (inString) { if (c === "\\") i++; else if (c === '"') inString = false; continue; }
+    if (c === '"') inString = true;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth === 0) { parts.push(argText.slice(start, i)); start = i + 1; }
+  }
+  if (argText.slice(start).trim()) parts.push(argText.slice(start));
+  const args = new Map();
+  for (const part of parts) {
+    const m = /^\s*([A-Za-z_]\w*)\s*:\s*([\s\S]+?)\s*$/.exec(part);
+    if (!m) return null;
+    args.set(m[1], m[2]);
+  }
+  return args;
+}
+
+/**
+ * Find a .sheet/.fullScreenCover in content whose closure (with no closure
+ * parameters) starts with a plain `NavigationStack {` containing a call to
+ * rootViewName. Returns { stackStart, stackEnd, rootArgs } where
+ * content.slice(stackStart, stackEnd) is the `NavigationStack {` token, or
+ * null when the pattern isn't there or isn't safe to change.
+ */
+function findCoverStack(content, rootViewName) {
+  const modalRe = /\.(?:sheet|fullScreenCover)\s*\(/g;
+  let m;
+  while ((m = modalRe.exec(content)) !== null) {
+    const callOpen = m.index + m[0].length - 1;
+    const callClose = closingBracket(content, callOpen);
+    if (callClose < 0) continue;
+    const afterCall = content.slice(callClose + 1);
+    const braceRel = afterCall.search(/\S/);
+    if (braceRel < 0 || afterCall[braceRel] !== "{") continue;
+    const closureOpen = callClose + 1 + braceRel;
+    const closureClose = closingBracket(content, closureOpen);
+    if (closureClose < 0) continue;
+    const inner = content.slice(closureOpen + 1, closureClose);
+    // Closure parameters (`{ item in`) would be out of scope in the helper.
+    const stackMatch = /^\s*NavigationStack\s*\{/.exec(inner);
+    if (!stackMatch) continue;
+    const stackStart = closureOpen + 1 + inner.indexOf("NavigationStack");
+    const stackEnd = closureOpen + 1 + stackMatch[0].length;
+    const stackClose = closingBracket(content, stackEnd - 1);
+    if (stackClose < 0) continue;
+    const stackBody = content.slice(stackEnd, stackClose);
+    if (stackBody.includes("for: String.self")) continue;
+    const rootRe = new RegExp(`\\b${rootViewName}\\s*\\(`);
+    const rootMatch = rootRe.exec(stackBody);
+    if (!rootMatch) continue;
+    const rootOpen = stackEnd + rootMatch.index + rootMatch[0].length - 1;
+    const rootClose = closingBracket(content, rootOpen);
+    if (rootClose < 0) continue;
+    const rootArgs = parseCallArgs(content.slice(rootOpen + 1, rootClose));
+    if (!rootArgs) continue;
+    return { stackStart, stackEnd, rootArgs };
+  }
+  return null;
+}
+
+const NON_INIT_WRAPPERS = new Set([
+  "Environment", "EnvironmentObject", "FocusState", "Namespace", "AppStorage",
+  "SceneStorage", "GestureState", "ScaledMetric", "FocusedValue", "Query",
+]);
+
+/**
+ * The memberwise-init parameters a SwiftUI view needs: [{ name, type }]
+ * (Binding<T> for @Binding). Properties with a default are left out. Null
+ * when the view has its own init or a private property with no default
+ * (its memberwise init is then private), or can't be found.
+ */
+function viewRequiredParams(viewName, parsedViews, prototypePath) {
+  const filePath = viewFilePath(viewName, parsedViews, prototypePath);
+  if (!filePath) return null;
+  const content = fs.readFileSync(filePath, "utf-8");
+  const m = new RegExp(`\\bstruct\\s+${viewName}\\b[^{]*\\{`).exec(content);
+  if (!m) return null;
+  const open = m.index + m[0].length - 1;
+  const close = closingBracket(content, open);
+  if (close < 0) return null;
+  // The struct's own statements, with nested blocks emptied.
+  let flat = "";
+  let depth = 0;
+  for (let i = open + 1; i < close; i++) {
+    const c = content[i];
+    if (c === "{") { if (depth === 0) flat += "{"; depth++; continue; }
+    if (c === "}") { depth--; if (depth === 0) flat += "}"; continue; }
+    if (depth === 0) flat += c;
+  }
+  if (/\binit\s*[?!]?\s*\(/.test(flat)) return null;
+
+  const params = [];
+  for (const raw of flat.split(/\n|;/)) {
+    const line = raw.replace(/\/\/.*$/, "").trim();
+    const decl = /^((?:@\w+(?:\([^)]*\))?\s+)*)((?:(?:private|fileprivate|public|internal|nonisolated|lazy|weak|static)\s+)*)(let|var)\s+(\w+)\s*:\s*(.+)$/.exec(line);
+    if (!decl) continue;
+    const [, attrs, mods, kind, name, rest] = decl;
+    if (/\{\s*\}\s*$/.test(rest)) continue; // computed
+    if (/\bstatic\b/.test(mods)) continue;
+    const wrapper = (/@(\w+)/.exec(attrs) || [])[1] || null;
+    if (wrapper && NON_INIT_WRAPPERS.has(wrapper)) continue;
+    const type = extractTopLevelType(rest);
+    const hasDefault = type !== rest.trim();
+    if (hasDefault) continue; // optional in the memberwise init (or not in it)
+    if (/\b(private|fileprivate)\b/.test(mods)) return null;
+    void kind;
+    params.push({ name, type: wrapper === "Binding" ? `Binding<${type}>` : type });
+  }
+  return params;
+}
+
+// A call that builds viewName: the root's argument where a name matches,
+// otherwise a synthesized value. Null if any parameter can't be filled.
+function deepFlowInitCall(viewName, rootArgs, parsedViews, prototypePath) {
+  const params = viewRequiredParams(viewName, parsedViews, prototypePath);
+  if (!params) return null;
+  const args = [];
+  for (const { name, type } of params) {
+    let value = rootArgs.has(name) ? rootArgs.get(name) : null;
+    if (value === null) {
+      value = synthesizeSwiftValue(type.endsWith("?") ? type : type, prototypePath);
+    }
+    if (value === null) return null;
+    args.push(`${name}: ${value}`);
+  }
+  return `${viewName}(${args.join(", ")})`;
+}
+
+/**
+ * Plan a deep flow from a sheet child: the parent must present it as a plain
+ * NavigationStack { Root(...) }. Steps are the views reached from Root by
+ * link edges (breadth first, so branches each get their own route), with the
+ * call that builds each. Null when the pattern isn't there or no step can be
+ * built.
+ */
+function planDeepFlow(parentViewName, rootViewName, rootRoute, adj, parsedViews, prototypePath) {
+  const parentFile = viewFilePath(parentViewName, parsedViews, prototypePath);
+  if (!parentFile || !fs.existsSync(parentFile)) return null;
+  const cover = findCoverStack(fs.readFileSync(parentFile, "utf-8"), rootViewName);
+  if (!cover) return null;
+
+  const steps = [];
+  const visited = new Set([rootViewName]);
+  const queue = [{ nodeId: rootViewName, prefix: rootRoute }];
+  while (queue.length > 0) {
+    const { nodeId, prefix } = queue.shift();
+    for (const { target, type } of adj.get(nodeId) || []) {
+      if (type !== "link" || visited.has(target)) continue;
+      visited.add(target);
+      const initCall = deepFlowInitCall(target, cover.rootArgs, parsedViews, prototypePath);
+      if (!initCall) continue;
+      const route = `${prefix}/${target}`;
+      steps.push({ viewName: target, route, initCall });
+      queue.push({ nodeId: target, prefix: route });
+    }
+  }
+  if (steps.length === 0) return null;
+  return { parentViewName, parentFile, rootViewName, steps };
+}
+
+const DEEP_FLOW_STACK_STRUCT = `
+
+${DEEP_SENTINEL} quiver: drives a NavigationLink chain inside a sheet or cover
+// from the -quiverRoute launch argument, so each step can be captured.
+fileprivate struct QuiverDeepFlowStack<Root: View>: View {
+    private let rootName: String
+    private let destination: (String) -> AnyView
+    private let root: Root
+    @State private var quiverPath = NavigationPath()
+
+    init(rootName: String, destination: @escaping (String) -> AnyView, @ViewBuilder root: () -> Root) {
+        self.rootName = rootName
+        self.destination = destination
+        self.root = root()
+    }
+
+    var body: some View {
+        NavigationStack(path: $quiverPath) {
+            root
+                .navigationDestination(for: String.self) { name in destination(name) }
+        }
+        .task {
+            let args = ProcessInfo.processInfo.arguments
+            guard let i = args.firstIndex(of: "-quiverRoute"), i + 1 < args.count else { return }
+            let segments = args[i + 1].split(separator: "/").map(String.init)
+            guard let index = segments.firstIndex(of: rootName), index + 1 < segments.count else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            for segment in segments[(index + 1)...] {
+                quiverPath.append(segment)
+            }
+        }
+    }
+}
+`;
+
+function generateDeepFlowHelper(steps) {
+  const seen = new Set();
+  const cases = steps
+    .filter((s) => !seen.has(s.viewName) && seen.add(s.viewName))
+    .map((s) => `        case "${s.viewName}": return AnyView(${s.initCall})`)
+    .join("\n");
+  return `    ${DEEP_SENTINEL} quiver: build each step of a deep flow by name.
+    private func quiverDeepFlowDestination(_ name: String) -> AnyView {
+        switch name {
+${cases}
+        default: return AnyView(EmptyView())
+        }
+    }`;
+}
+
+/**
+ * Rewrite a parent view's file for its deep flows: wrap each cover's
+ * NavigationStack, add the step helper to the parent struct, and add the
+ * QuiverDeepFlowStack view at the end of the file. Pure: returns the new
+ * content, or null when nothing could be changed.
+ */
+function applyDeepFlowsToContent(content, hosts) {
+  if (content.includes(DEEP_SENTINEL)) return null;
+  let result = content;
+  const applied = [];
+  for (const host of hosts) {
+    const cover = findCoverStack(result, host.rootViewName);
+    if (!cover) continue;
+    result = result.slice(0, cover.stackStart) +
+      `QuiverDeepFlowStack(rootName: "${host.rootViewName}", destination: { quiverDeepFlowDestination($0) }) {` +
+      result.slice(cover.stackEnd);
+    applied.push(host);
+  }
+  if (applied.length === 0) return null;
+  const parentViewName = applied[0].parentViewName;
+  result = insertHelperIntoNamedStruct(result, parentViewName, generateDeepFlowHelper(applied.flatMap((h) => h.steps)));
+  return result.replace(/\s*$/, "\n") + DEEP_FLOW_STACK_STRUCT;
+}
+
+function injectDeepFlowHosts(routePlan, backup) {
+  const byFile = new Map();
+  for (const host of routePlan.deepFlowHosts || []) {
+    if (!byFile.has(host.parentFile)) byFile.set(host.parentFile, []);
+    byFile.get(host.parentFile).push(host);
+  }
+  for (const [filePath, hosts] of byFile) {
+    if (!fs.existsSync(filePath)) continue;
+    const content = fs.readFileSync(filePath, "utf-8");
+    const injected = applyDeepFlowsToContent(content, hosts);
+    if (injected === null) continue;
+    backup(filePath, content);
+    fs.writeFileSync(filePath, injected, "utf-8");
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Swift value synthesizer (for item:-bound sheet triggers and required-param views)
 // ---------------------------------------------------------------------------
 
@@ -1217,20 +1550,35 @@ function findStoredProperties(typeName, prototypePath) {
   let pos = structStart;
   while (pos < content.length && content[pos] !== "{") pos++;
   if (pos >= content.length) return null;
+  const close = closingBracket(content, pos);
+  if (close < 0) return null;
+
+  // Only the struct's own statements: nested types, methods and computed
+  // properties are emptied to `{}`, so a nested `struct Stage { … }` at the
+  // top doesn't hide the properties after it.
+  let flat = "";
+  let depth = 0;
+  for (let i = pos + 1; i < close; i++) {
+    const c = content[i];
+    if (c === "{") { if (depth === 0) flat += "{"; depth++; continue; }
+    if (c === "}") { depth--; if (depth === 0) flat += "}"; continue; }
+    if (depth === 0) flat += c;
+  }
 
   const props = [];
-  const lines = content.slice(pos + 1).split("\n");
+  const lines = flat.split("\n");
 
   for (const line of lines) {
     const t = line.trim();
-    if (!t || t.startsWith("//")) continue;
-    // Stop at first method, init, or nested type
-    if (/^(?:(?:private|public|internal|fileprivate|static)\s+)*(?:func|init|struct|class|enum)\b/.test(t)) break;
-    // Stop at standalone closing brace (end of struct)
-    if (t === "}") break;
+    if (!t || t.startsWith("//") || t.startsWith("///")) continue;
+    // Its own init replaces the memberwise one, so its shape is unknown.
+    if (/^(?:(?:private|public|internal|fileprivate|convenience|required)\s+)*init\s*[?!]?\s*\(/.test(t)) return null;
+    // Methods, nested types and the like aren't stored properties.
+    if (/^(?:(?:private|public|internal|fileprivate|static|mutating|@\w+)\s+)*(?:func|struct|class|enum|extension|typealias|protocol|case)\b/.test(t)) continue;
+    if (/^(?:(?:private|public|internal|fileprivate)\s+)*static\b/.test(t)) continue;
 
-    // Computed properties end their declaration line with {
-    if (t.match(/\{\s*$/)) continue;
+    // Computed properties end their declaration line with { (now {})
+    if (t.match(/\{\s*\}?\s*$/)) continue;
 
     // @Binding: include with inner type wrapped in Binding<...>
     const bindingMatch = t.match(
@@ -1277,4 +1625,8 @@ module.exports = {
   injectQuiverRouteHandler,
   buildRoutePlan, // exported for testing
   parseCaseMap,   // exported for testing
+  findCoverStack, // exported for testing
+  viewRequiredParams, // exported for testing
+  applyDeepFlowsToContent, // exported for testing
+  synthesizeSwiftValue, // exported for testing
 };

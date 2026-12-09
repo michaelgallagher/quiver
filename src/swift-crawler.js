@@ -201,10 +201,13 @@ function findXcodeProject(prototypePath) {
 
   if (workspaces.length > 0) return workspaces[0];
 
+  // Skip .xcodeproj folders with no project file (left-over Xcode user state).
   const projects = globSync("*.xcodeproj", {
     cwd: prototypePath,
     absolute: true,
-  });
+  })
+    .sort()
+    .filter((p) => fs.existsSync(path.join(p, "project.pbxproj")) || fs.existsSync(path.join(p, "project.xcproj")));
 
   if (projects.length > 0) return projects[0];
 
