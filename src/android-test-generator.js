@@ -32,7 +32,14 @@ function sanitizeFilename(id) {
  * @param {object} overrides - map of nodeId → { route: string }
  * @returns {string|null} Kotlin source, or null if no tests would be generated
  */
-function generateAndroidTest(graph, packageName, mainActivityClass, overrides = {}) {
+/**
+ * Decide which screens get a capture test. Returns { tests, skipped }:
+ * tests are { safeId, route, id }, skipped are { id, reason, code }, where
+ * code is a capture reason (src/capture-status.js): "no-route" for a screen
+ * with no NavHost entry, "unresolved-params" for a route with a {placeholder}
+ * no value could be found for.
+ */
+function planAndroidTests(graph, overrides = {}) {
   const screenNodes = graph.nodes.filter((n) => n.type === "screen");
 
   const tests = [];
@@ -43,7 +50,7 @@ function generateAndroidTest(graph, packageName, mainActivityClass, overrides = 
 
     // Override always wins
     if (override && typeof override.route === "string") {
-      tests.push({ safeId: sanitizeFilename(node.id), route: override.route });
+      tests.push({ safeId: sanitizeFilename(node.id), route: override.route, id: node.id });
       continue;
     }
 
@@ -51,7 +58,7 @@ function generateAndroidTest(graph, packageName, mainActivityClass, overrides = 
     // canonical route with no matching NavHost entry) have no rawRoute.
     // We can't reliably navigate to them, so skip.
     if (!node.rawRoute) {
-      skipped.push({ id: node.id, reason: "no NavHost entry" });
+      skipped.push({ id: node.id, reason: "no NavHost entry", code: "no-route" });
       continue;
     }
 
@@ -68,16 +75,22 @@ function generateAndroidTest(graph, packageName, mainActivityClass, overrides = 
         skipped.push({
           id: node.id,
           reason: `unresolved params (${unresolved.join(", ")}) in ${node.rawRoute}`,
+          code: "unresolved-params",
         });
         continue;
       }
-      tests.push({ safeId: sanitizeFilename(node.id), route: resolved });
+      tests.push({ safeId: sanitizeFilename(node.id), route: resolved, id: node.id });
       continue;
     }
 
-    tests.push({ safeId: sanitizeFilename(node.id), route: node.rawRoute });
+    tests.push({ safeId: sanitizeFilename(node.id), route: node.rawRoute, id: node.id });
   }
 
+  return { tests, skipped };
+}
+
+function generateAndroidTest(graph, packageName, mainActivityClass, overrides = {}) {
+  const { tests, skipped } = planAndroidTests(graph, overrides);
   if (tests.length === 0) return null;
 
   return renderTestFile({
@@ -261,4 +274,4 @@ function kotlinEscape(s) {
     .replace(/\n/g, "\\n");
 }
 
-module.exports = { generateAndroidTest, sanitizeFilename };
+module.exports = { generateAndroidTest, planAndroidTests, sanitizeFilename };

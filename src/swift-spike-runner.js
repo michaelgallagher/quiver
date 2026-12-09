@@ -17,6 +17,7 @@
 const { execSync, spawnSync } = require("child_process");
 const { globSync } = require("glob");
 const path = require("path");
+const { markCaptured, markFailed, markUnreachable } = require("./capture-status");
 const fs = require("fs");
 const {
   detectNavigationStackPattern,
@@ -141,6 +142,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
 
       if (launchResult.status !== 0) {
         console.warn(`   ⚠️  Launch failed for route "${effectiveRoute}": ${launchResult.stderr}`);
+        if (node) markFailed(node, "launch-failed", launchResult.stderr);
         continue;
       }
 
@@ -157,9 +159,11 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
 
       if (shotResult.status === 0 && fs.existsSync(destFile) && fs.statSync(destFile).size > 0) {
         node.screenshot = `screenshots/${sanitize(nodeId)}.png`;
+        markCaptured(node);
         captured++;
       } else {
         console.warn(`   ⚠️  Screenshot failed for route "${effectiveRoute}"`);
+        markFailed(node, "screenshot-failed", shotResult.stderr);
       }
     }
 
@@ -176,7 +180,10 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     let unreached = 0;
     for (const node of graph.nodes) {
       if (node.screenshot || node.type !== "screen") continue;
-      node.captureStatus = plannedNodeIds.has(node.id) ? "failed" : "unreachable";
+      if (!node.captureStatus) {
+        if (plannedNodeIds.has(node.id)) markFailed(node, "screenshot-failed");
+        else markUnreachable(node, "no-route");
+      }
       unreached++;
     }
     if (unreached > 0) {

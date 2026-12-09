@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { dropDanglingEdges } = require("./drop-dangling-edges");
 const { assignSectionColumns, assignStartColumns } = require("./web-sections");
+const { finishCaptureStatus, REASONS: CAPTURE_REASONS } = require("./capture-status");
 
 // Stamped onto meta.json so the upgrade command can decide whether a map
 // needs migration or just a straight rebake. Bump on breaking shape changes
@@ -32,6 +33,10 @@ async function buildViewer(
   ({ graph } = assignSectionColumns(graph));
   // Web maps built from several --from start pages get a column per start.
   ({ graph } = assignStartColumns(graph));
+
+  // Every node on a map with screenshots gets a capture status and a reason
+  // (plan Phase 4.1). Pipelines set what they know; this fills in the rest.
+  ({ graph } = finishCaptureStatus(graph, hasScreenshots));
 
   // Read saved positions and hidden nodes if they exist (regeneration merge).
   // Both are persisted to disk by the server (PUT /api/maps/:name/{positions,hidden}).
@@ -318,6 +323,7 @@ function renderMapShell({
     window.__SAVED_POSITIONS__ = ${JSON.stringify(savedPositions)};
     window.__SAVED_HIDDEN__ = ${JSON.stringify(savedHidden)};
     window.__MAP_NAME__ = ${JSON.stringify(name || "")};
+    window.__CAPTURE_REASONS__ = ${JSON.stringify(CAPTURE_REASONS)};
   </script>
   <script src="${assetPrefix}vendor/dagre.min.js"></script>
   <script src="${assetPrefix}layout.js"></script>
@@ -2328,7 +2334,7 @@ function generateViewerJs() {
 
       // Placeholder for native screens we couldn't capture (no screenshot, but
       // flagged by the iOS capture pass) — makes the blank read as intentional.
-      if (hasScreenshots && !hideScreenshots && !node.screenshot && node.captureStatus) {
+      if (hasScreenshots && !hideScreenshots && !node.screenshot && node.captureStatus && node.captureStatus !== 'captured') {
         const phW = node.width - IMG_PAD * 2;
         const phH = node.height - LABEL_AREA - IMG_PAD;
         const ph = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -2345,7 +2351,7 @@ function generateViewerJs() {
         phText.setAttribute('text-anchor', 'middle');
         phText.setAttribute('dominant-baseline', 'middle');
         phText.setAttribute('class', 'node-uncaptured-label');
-        phText.textContent = 'NOT CAPTURED';
+        phText.textContent = captureReasonInfo(node.captureReason).short;
         group.appendChild(phText);
       }
 
@@ -2455,11 +2461,12 @@ function generateViewerJs() {
 
     if (hasScreenshots && !hideScreenshots && node.screenshot) {
       html += '<img class="panel-screenshot" src="' + node.screenshot + '" alt="Screenshot of ' + escapeHtml(node.label) + '" />';
-    } else if (node.captureStatus) {
-      var why = node.captureStatus === 'unreachable'
-        ? 'This screen could not be reached by the launch-args capture pass (e.g. it sits deep inside a NavigationLink chain).'
-        : 'Capture was attempted for this screen but it could not be screenshotted.';
-      html += '<div class="panel-uncaptured">Not captured<span>' + why + '</span></div>';
+    }
+    if (node.captureStatus && node.captureStatus !== 'captured') {
+      const info = captureReasonInfo(node.captureReason);
+      const heading = node.screenshot ? 'Captured with a problem' : 'Not captured';
+      html += '<div class="panel-uncaptured">' + heading + '<span>' + escapeHtml(info.text) + '</span>'
+        + (node.captureDetail ? '<span>' + escapeHtml(node.captureDetail) + '</span>' : '') + '</div>';
     }
 
     html += '<dl class="panel-meta">';
@@ -3595,6 +3602,15 @@ function generateViewerJs() {
   function truncate(str, max) {
     if (!str) return '';
     return str.length > max ? str.substring(0, max) + '…' : str;
+  }
+
+  // Short label and explanation for a capture reason (src/capture-status.js).
+  function captureReasonInfo(reason) {
+    const reasons = window.__CAPTURE_REASONS__ || {};
+    if (reason && reasons[reason]) return reasons[reason];
+    const http = /^http-(\\d{3})$/.exec(reason || '');
+    if (http) return { short: 'HTTP ' + http[1], text: 'The page answered with HTTP status ' + http[1] + '.' };
+    return { short: 'NOT CAPTURED', text: 'No screenshot, and the run didn\u2019t record why.' };
   }
 
   function escapeHtml(str) {

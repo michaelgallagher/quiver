@@ -164,6 +164,9 @@ async function generate(options) {
             actualTitle: node.actualTitle,
             isStartNode: node.isStartNode,
             startOrder: node.startOrder,
+            captureStatus: node.captureStatus,
+            captureReason: node.captureReason,
+            captureDetail: node.captureDetail,
           },
         ]),
       );
@@ -187,6 +190,9 @@ async function generate(options) {
         if (existing.isStartNode) node.isStartNode = existing.isStartNode;
         if (existing.startOrder !== undefined) {
           node.startOrder = existing.startOrder;
+        }
+        for (const k of ["captureStatus", "captureReason", "captureDetail"]) {
+          if (existing[k] !== undefined) node[k] = existing[k];
         }
       });
 

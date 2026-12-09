@@ -1,3 +1,4 @@
+const { markCaptured, markFailed, markUnreachable, reasonForError } = require("./capture-status");
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const path = require("path");
@@ -150,6 +151,7 @@ async function crawlAndScreenshot(graph, options) {
           });
           const requestedPath = canonicalizePath(node.urlPath);
           if (!requestedPath) {
+            markUnreachable(node, "no-route", "the page's path has no usable URL");
             await context.close();
             continue;
           }
@@ -179,6 +181,7 @@ async function crawlAndScreenshot(graph, options) {
             console.warn(
               `   ⚠️  ${requestedPath} redirected to ${landedPath} — skipping screenshot`,
             );
+            markFailed(node, "redirect", `redirected to ${landedPath}`);
             await context.close();
             continue;
           }
@@ -258,6 +261,9 @@ async function crawlAndScreenshot(graph, options) {
           node.screenshot = `screenshots/${filename}`;
           node.actualTitle = await page.title();
           node.screenshotAspectRatio = pageDims.height / pageDims.width;
+          // An error page is captured as it was, but marked as failed.
+          if (response && !response.ok()) markFailed(node, `http-${response.status()}`);
+          else markCaptured(node);
 
           if (runtimeCrawl) {
             const extraction = await extractRuntimeLinks(
@@ -318,6 +324,7 @@ async function crawlAndScreenshot(graph, options) {
           console.warn(
             `   ⚠️  Could not capture ${node.urlPath}: ${err.message}`,
           );
+          if (!node.screenshot) markFailed(node, reasonForError(err), err.message);
         }
       }
     }

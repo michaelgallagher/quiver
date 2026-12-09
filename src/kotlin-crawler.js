@@ -2,7 +2,8 @@ const { execSync, spawnSync } = require("child_process");
 const { globSync } = require("glob");
 const path = require("path");
 const fs = require("fs");
-const { generateAndroidTest, sanitizeFilename } = require("./android-test-generator");
+const { generateAndroidTest, planAndroidTests, sanitizeFilename } = require("./android-test-generator");
+const { markCaptured, markFailed, markUnreachable } = require("./capture-status");
 
 // ---------------------------------------------------------------------------
 // Main entry point
@@ -127,14 +128,23 @@ async function crawlAndScreenshotAndroid(graph, options) {
       fs.rmdirSync(pulledDir);
     }
 
-    // 12. Attach to graph nodes
+    // 12. Attach to graph nodes, and record why each missing screen is
+    // missing: skipped when the test was written, or no screenshot came back.
+    const plan = planAndroidTests(graph, overrides || {});
+    const tested = new Set(plan.tests.map((t) => t.id));
+    const skippedBy = new Map(plan.skipped.map((s) => [s.id, s]));
     for (const node of graph.nodes) {
       if (node.type !== "screen") continue;
       const filename = `${sanitizeFilename(node.id)}.png`;
       const filePath = path.join(screenshotsDir, filename);
       if (fs.existsSync(filePath)) {
         node.screenshot = `screenshots/${filename}`;
+        markCaptured(node);
         captured++;
+      } else if (skippedBy.has(node.id)) {
+        markUnreachable(node, skippedBy.get(node.id).code, skippedBy.get(node.id).reason);
+      } else if (tested.has(node.id)) {
+        markFailed(node, "not-captured-on-device");
       }
     }
     console.log(`   Captured ${captured} of ${methodCount} screens`);

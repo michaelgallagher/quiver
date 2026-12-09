@@ -1,6 +1,7 @@
 const { chromium } = require("playwright");
 const path = require("path");
 const { rowsFollowForwardLinks } = require("./layout-ranks");
+const { markFailed, reasonForError } = require("./capture-status");
 const fs = require("fs");
 const {
   startServer,
@@ -243,6 +244,9 @@ async function visitDrivenMap(options) {
 
   // Track the unique visit order (first appearance only)
   const visitOrder = [];
+  // Visits that failed, by path: { reason, detail }. Marked on the map's node
+  // for that page if it's on the map, and kept in crawlStats.failedVisits.
+  const failedVisits = new Map();
 
   // Track the last captured page URL to create sequential navigation edges.
   // When click steps navigate between two captured pages, we add an edge
@@ -267,6 +271,7 @@ async function visitDrivenMap(options) {
         ]);
       } catch (err) {
         console.warn(`   Could not visit ${urlPath}: ${err.message}`);
+        if (!nodes.has(urlPath)) failedVisits.set(urlPath, { reason: reasonForError(err), detail: err.message });
         continue;
       }
 
@@ -277,6 +282,7 @@ async function visitDrivenMap(options) {
           `   ⚠️  ${urlPath} redirected to ${landedPath} — skipping screenshot. ` +
           `You may need to add interaction steps before this visit to set up session state.`,
         );
+        if (!nodes.has(urlPath)) failedVisits.set(urlPath, { reason: "redirect", detail: `redirected to ${landedPath}` });
         continue;
       }
 
@@ -516,6 +522,13 @@ async function visitDrivenMap(options) {
 
   // Visit order can put a page beside or above a page that links on to it.
   rowsFollowForwardLinks([...nodes.values()], edges);
+
+  // Pages the scenario tried to visit and couldn't.
+  for (const [urlPath, failure] of failedVisits) {
+    const node = nodes.get(urlPath);
+    if (node && !node.screenshot) markFailed(node, failure.reason, failure.detail);
+  }
+  crawlStats.failedVisits = [...failedVisits].map(([urlPath, f]) => ({ urlPath, ...f }));
 
   crawlStats.runtimeEdgesDiscovered = edges.length;
 }

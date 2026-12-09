@@ -489,6 +489,23 @@ Tests: two new layout fixtures run every universal check. grid-link is a hub wit
 
 **Done when:** every map reports coverage, no screen is missing without a reason, and the iOS sheet flows are captured.
 
+### Phase 4 progress
+
+**4.1 A capture status on every node (2026-12-09).** A new module, `src/capture-status.js`, defines the statuses (`captured`, `failed`, `unreachable`) and the reasons, each with a short label and an explanation. Each pipeline now records what it knows:
+
+- *Web static and runtime crawl* (`src/crawler.js`): redirects (with the target), HTTP errors (`http-<status>`; the page is still screenshotted), timeouts and load errors, and paths with no usable URL. The rebuild after a runtime crawl keeps them.
+- *Web scenarios* (`src/scenario-runner.js`): visits that time out, fail or redirect. They're marked on the page's node if it's on the map, and listed in `crawlStats.failedVisits` either way. Before this, a failed visit left no trace.
+- *Android* (`src/kotlin-crawler.js`): screens the test generator skipped carry its reason (`no-route` for no NavHost entry). The generator's decisions are now `planAndroidTests` in `src/android-test-generator.js`. Screens with a test but no screenshot are `not-captured-on-device`.
+- *iOS* (`src/swift-spike-runner.js`): launch failures and screenshot failures, as well as the existing failed and unreachable split, now with reasons.
+
+`buildViewer` finishes the job with `finishCaptureStatus`, so every node on a map with screenshots has a status and a reason. A screenshot means `captured`, and a jump-off page that answered with an HTTP error is `failed` with `http-<status>`. External screens are `external`. On scenario and recording maps, pages that were visited but have no screenshot are `screenshot-failed`, and pages linked but never visited are `not-visited`. Anything else is `unknown`. This covers the native recorders without changing them, and old maps when they're rebuilt with `quiver upgrade`. The viewer shows the reason's short label on cards without a screenshot, and the explanation and detail in the panel.
+
+One finding for step 5: the Android generator never leaves a route parameter unresolved. A parameter with no default or sample value gets "1", so the `unresolved-params` reason can't happen today. The real gap is screens captured with a guessed ID, which step 5 should flag.
+
+Previewed on the saved maps without rewriting them, most are fully captured. The 91-screen iOS map has 16 `no-route` screens. The rest of the misses are `unknown`, because those maps were made before capture statuses: 54 on the 246-page web map (29 of them form pages, which step 3 should look at), 13 on the iOS demo (prescription-order steps), 11 on android-test, and 2 on the 326-page web map.
+
+Tests: `test/capture-status.test.js` (6 tests) covers the finishing pass for web, scenario, external, older iOS and jump-off error nodes, keeping a pipeline's reason, maps without screenshots, the reason vocabulary, and the Android test plan's skip reasons. Pipeline code that drives a browser or device isn't covered by unit tests. It was checked by loading the modules, and by the viewer and smoke tests.
+
 ## Phase 5: faster native capture
 
 Measure first. `src/phase-timer.js` already times each phase. Write those timings into `meta.json` and record a baseline for the local iOS and Android prototypes, from both cold and warm starts.

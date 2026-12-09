@@ -19,6 +19,25 @@ The tool generates an interactive HTML viewer for each map. Open `index.html` in
 - **Search** to filter pages by name or URL path (the layout stays fixed; see [Search, filters and hiding keep the layout fixed](#search-filters-and-hiding-keep-the-layout-fixed))
 - **Close gaps**: shown while search, a hub filter or hidden pages are active; lays out only the pages shown
 
+### Screens that weren't captured
+
+On a map with screenshots, every page or screen has a capture status (`captureStatus` in `graph-data.json`): `captured`, `failed` (the run tried and couldn't) or `unreachable` (the run never tried). Anything not captured also has a reason (`captureReason`), and sometimes a detail such as the page a redirect went to (`captureDetail`). A card without a screenshot shows the reason's short label, such as NO ROUTE, REDIRECTED or HTTP 404, and its detail panel explains it. A web page that answered with an error is still shown as captured, but its panel says the status.
+
+| Reason | Status | Meaning |
+|---|---|---|
+| `redirect` | failed | The page redirected, usually because it needs answers or session data from earlier pages |
+| `http-404`, `http-500`, … | failed | The page answered with that HTTP status |
+| `timeout`, `load-error` | failed | The page didn't load |
+| `screenshot-failed` | failed | The screen loaded, or was visited, but the screenshot failed |
+| `launch-failed` | failed | The iOS app couldn't be launched to the screen |
+| `not-captured-on-device` | failed | An Android capture test ran, but no screenshot came back |
+| `no-route` | unreachable | No way to open the screen directly (an iOS screen deep in a NavigationLink chain, an Android screen with no NavHost entry, a web path with no usable URL) |
+| `not-visited` | unreachable | Linked from a scenario or recording, but not visited |
+| `external` | unreachable | Opens outside the prototype |
+| `unknown` | unreachable | The run didn't record why, which is usual for maps made before capture statuses |
+
+The reasons are defined in [`src/capture-status.js`](../src/capture-status.js). Each pipeline records what it knows where it knows it, and the viewer build fills in the rest from what the map shows. Maps without screenshots have no capture status.
+
 ## Filters and toggles
 
 - **Filter by hub**: show only pages in a specific section
