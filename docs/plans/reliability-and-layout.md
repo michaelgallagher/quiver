@@ -630,6 +630,24 @@ The runner now saves the full test output as `android-instrumentation.log` in th
 
 The emulator also hung once on its saved Quick Boot snapshot (adb offline, idle CPU). A cold boot (`-no-snapshot-load`) fixed it. That's worth a line in the Android docs if it happens again.
 
+**5.1 Readiness instead of fixed waits (2026-12-09).**
+
+*Android.* The generated test no longer sleeps 500ms per screen. After `waitForIdle()`, which covers Compose animations, `captureWhenStill()` captures frames until two in a row match (`Bitmap.sameAs`), up to 1.5 seconds. That covers work outside Compose, such as images loading. Warm capture went from 44.3s to 31.2s (a 30% saving), and the whole run from 46.2s to 36.6s. All 38 screens were captured, 37 identical to the baseline and 1 with a tiny difference.
+
+*iOS.* The injected code now prints `QUIVER_READY` after the route's last navigation step. That step can be in the host's push, a sheet trigger whose sheet is the last segment, a sub-host's push, or a deep flow's push. Before printing, it waits until no layer in the app's windows has a one-off animation running, checked every 50ms for up to 1.5 seconds. Repeating or long animations, such as spinners, are ignored. The host launches with `simctl launch --console-pty`, which streams the app's stdout, waits for that line, then takes one screenshot. With no line after 6 seconds (7.5 for deep-flow steps), it falls back to the old 1.5-second wait plus a still-screen check, and lists those routes.
+
+The iOS speed is unchanged: 126.4s of capture against 126.1s. The fixed 1.5 seconds was mostly covering the app's launch, not the animation. The runner now reports where the time goes. In order:
+
+1. A still-screen check on the host (screenshots until two match) was *slower*, at 155.5s. Each `simctl io screenshot` takes about 0.5 seconds whatever the format, and the first one usually landed mid-animation, so a route took three.
+2. A check inside the app for any layer animation hit its time limit on most screens (262s), because something in the app's windows is always animating.
+3. Ignoring repeating and long animations gave 1.9 seconds to ready (launch, navigation and animation) plus 0.4 seconds for one screenshot: 126.4s. A few screens, such as GP appointments and Activity, still hit the limit, which is why it's now 1.5 seconds, not 3. That last change wasn't rerun.
+
+The screenshots match the baseline's apart from content that changes by itself: the real clock time the app shows ("Updated today at 8:47pm") and the translucent back buttons.
+
+The iOS readiness signal is still what step 2 needs. With one launch for all routes, the host must know when each route is ready, and launching is most of the 1.9 seconds, so that's where the iOS saving is.
+
+Tests: `test/readiness.test.js` (7 tests). It runs the host code against a fake `xcrun` on PATH, and checks the generated Swift and Kotlin. 271 tests: 264 pass, 7 known gaps, 0 fail.
+
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 
 ## Phase 6: clean-up from the code review

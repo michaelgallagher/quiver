@@ -123,6 +123,7 @@ function renderTestFile({ packageName, mainActivityClass, tests, skipped }) {
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -164,8 +165,24 @@ class QuiverCapture {
         }
     }
 
+    // Capture until two frames in a row match: waitForIdle covers Compose
+    // animations, and this covers work outside Compose (images loading,
+    // delays in effects). Gives up after 1.5s and keeps the latest frame.
+    private fun captureWhenStill(): Bitmap {
+        var previous = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+        val deadline = SystemClock.uptimeMillis() + 1_500
+        while (SystemClock.uptimeMillis() < deadline) {
+            Thread.sleep(100)
+            composeTestRule.waitForIdle()
+            val current = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+            if (current.sameAs(previous)) return current
+            previous = current
+        }
+        return previous
+    }
+
     private fun writeScreenshot(name: String) {
-        val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+        val bitmap = captureWhenStill()
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(ctx.externalCacheDir, "flow-map").apply { mkdirs() }
         val file = File(dir, "$name.png")
@@ -180,7 +197,6 @@ class QuiverCapture {
             Log.w("QuiverCapture", "navigate(\\"$route\\") threw: \${t.message}")
         }
         composeTestRule.waitForIdle()
-        Thread.sleep(500)
         writeScreenshot(name)
     }
 ${skipComments}

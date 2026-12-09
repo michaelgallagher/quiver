@@ -14,7 +14,7 @@
  *  7. Cleanup (restore prototype files, uninstall app)
  */
 
-const { execSync, spawnSync } = require("child_process");
+const { execSync, spawnSync, spawn } = require("child_process");
 const { globSync } = require("glob");
 const path = require("path");
 const { markCaptured, markFailed, markUnreachable } = require("./capture-status");
@@ -43,6 +43,10 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     prototypePath,
     outputDir,
     settleMs = 1500,
+    // How long to wait for the injected QUIVER_READY line before falling back.
+    readyTimeoutMs = 6000,
+    // Longest to wait for the screen to stop changing once it's ready.
+    stillMaxMs = 3000,
     overrides = {},
   } = options;
 
@@ -119,7 +123,9 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     // 6. Screenshot loop
     const totalRoutes = routePlan.allRoutes.length;
     phase("capture");
-    console.log(`   Capturing ${totalRoutes} routes (${settleMs}ms settle)...`);
+    console.log(`   Capturing ${totalRoutes} routes...`);
+    const notReady = [];
+    const waits = [];
 
     // Deep-flow steps wait for the cover to open, then push: give them longer.
     const deepFlowRoutes = new Set(
@@ -141,48 +147,53 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
         encoding: "utf-8",
       });
 
-      // Launch with route arg
-      const launchResult = spawnSync(
-        "xcrun",
-        [
-          "simctl",
-          "launch",
-          simulator.udid,
-          bundleId,
-          "-quiverRoute",
-          effectiveRoute,
-        ],
-        { encoding: "utf-8", timeout: 15_000 },
-      );
-
-      if (launchResult.status !== 0) {
-        console.warn(`   ⚠️  Launch failed for route "${effectiveRoute}": ${launchResult.stderr}`);
-        if (node) markFailed(node, "launch-failed", launchResult.stderr);
+      // Launch with the route, streaming the app's stdout, and wait for the
+      // injected code to print QUIVER_READY after its last navigation step.
+      const deep = deepFlowRoutes.has(route);
+      const t0 = Date.now();
+      const launch = launchWithConsole(simulator.udid, bundleId, effectiveRoute);
+      const ready = await launch.waitForReady(readyTimeoutMs + (deep ? 1500 : 0));
+      const t1 = Date.now();
+      if (ready === "exited") {
+        const why = launch.output().slice(-500);
+        console.warn(`   ⚠️  Launch failed for route "${effectiveRoute}": ${why}`);
+        markFailed(node, "launch-failed", why);
+        launch.stop();
         continue;
       }
+      if (ready === "timeout") notReady.push(effectiveRoute);
 
-      // Settle
-      await sleep(settleMs + (deepFlowRoutes.has(route) ? 800 : 0));
-
-      // Capture
       const destFile = path.join(screenshotsDir, `${sanitize(nodeId)}.png`);
-      const shotResult = spawnSync(
-        "xcrun",
-        ["simctl", "io", simulator.udid, "screenshot", destFile],
-        { encoding: "utf-8", timeout: 10_000 },
-      );
+      // The app only signals once its animations have finished, so then one
+      // screenshot is enough (each costs about half a second). Without the
+      // signal, wait the old fixed time and then for a still screen.
+      const shot = ready === "ready"
+        ? await screenshotWhenStill(simulator.udid, destFile, { maxWaitMs: 0 })
+        : await screenshotWhenStill(simulator.udid, destFile, { minWaitMs: settleMs, maxWaitMs: stillMaxMs });
+      launch.stop();
+      waits.push({ route: effectiveRoute, readyMs: t1 - t0, stillMs: Date.now() - t1, shots: shot.shots });
 
-      if (shotResult.status === 0 && fs.existsSync(destFile) && fs.statSync(destFile).size > 0) {
+      if (shot.ok) {
         node.screenshot = `screenshots/${sanitize(nodeId)}.png`;
         markCaptured(node);
         captured++;
       } else {
         console.warn(`   ⚠️  Screenshot failed for route "${effectiveRoute}"`);
-        markFailed(node, "screenshot-failed", shotResult.stderr);
+        markFailed(node, "screenshot-failed", shot.error);
       }
     }
 
     console.log(`   Captured ${captured} of ${totalRoutes} routes`);
+    if (waits.length > 0) {
+      // Where the capture time goes, to tune the waits (Phase 5).
+      const avg = (k) => (waits.reduce((a, w) => a + w[k], 0) / waits.length / 1000).toFixed(2);
+      const slowest = [...waits].sort((a, b) => b.readyMs + b.stillMs - a.readyMs - a.stillMs).slice(0, 3)
+        .map((w) => `${w.route} ${((w.readyMs + w.stillMs) / 1000).toFixed(1)}s`).join(", ");
+      console.log(`   Per route, on average: ${avg("readyMs")}s to ready, ${avg("stillMs")}s to a still screen, ${(waits.reduce((a, w) => a + w.shots, 0) / waits.length).toFixed(1)} screenshots. Slowest: ${slowest}`);
+    }
+    if (notReady.length > 0) {
+      console.log(`   ${notReady.length} route(s) never signalled ready, so Quiver waited for the screen to stop changing instead: ${notReady.slice(0, 5).join(", ")}${notReady.length > 5 ? ", …" : ""}`);
+    }
     phase("finish");
 
     // Mark native screens that ended up without a screenshot so the map can show
@@ -222,6 +233,83 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Launch the app with -quiverRoute, streaming its stdout through
+ * `simctl launch --console-pty`. waitForReady resolves "ready" when the
+ * injected code prints QUIVER_READY, "exited" if the launch ends first (it
+ * failed, or the app crashed), or "timeout". stop() ends the console stream;
+ * the app itself is terminated before the next launch.
+ */
+function launchWithConsole(udid, bundleId, route) {
+  const child = spawn(
+    "xcrun",
+    ["simctl", "launch", "--console-pty", udid, bundleId, "-quiverRoute", route],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let out = "";
+  let exited = false;
+  const waiters = new Set();
+  const settle = () => { for (const w of waiters) w(); };
+  child.stdout.on("data", (d) => { out += d; settle(); });
+  child.stderr.on("data", (d) => { out += d; });
+  child.on("exit", () => { exited = true; settle(); });
+  child.on("error", () => { exited = true; settle(); });
+  return {
+    waitForReady(timeoutMs) {
+      return new Promise((resolve) => {
+        const check = () => {
+          if (out.includes("QUIVER_READY")) return done("ready");
+          if (exited) return done("exited");
+        };
+        const timer = setTimeout(() => done("timeout"), timeoutMs);
+        function done(result) {
+          clearTimeout(timer);
+          waiters.delete(check);
+          resolve(result);
+        }
+        waiters.add(check);
+        check();
+      });
+    },
+    output: () => out,
+    stop() { if (!exited) child.kill(); },
+  };
+}
+
+/**
+ * Take screenshots until two in a row are identical, then keep the last at
+ * destFile. Gives up waiting after maxWaitMs and keeps the latest. Each
+ * screenshot takes a couple of hundred milliseconds, which spaces them out.
+ */
+async function screenshotWhenStill(udid, destFile, { minWaitMs = 0, maxWaitMs = 3000 } = {}) {
+  if (minWaitMs > 0) await sleep(minWaitMs);
+  const tmp = `${destFile}.still.png`;
+  const deadline = Date.now() + maxWaitMs;
+  let previous = null;
+  let error = "";
+  let shots = 0;
+  for (;;) {
+    shots++;
+    const r = spawnSync("xcrun", ["simctl", "io", udid, "screenshot", tmp], {
+      encoding: "utf-8",
+      timeout: 10_000,
+    });
+    const current = r.status === 0 && fs.existsSync(tmp) ? fs.readFileSync(tmp) : null;
+    if (!current || current.length === 0) {
+      error = r.stderr || "empty screenshot";
+    } else {
+      if (previous && previous.equals(current)) break;
+      previous = current;
+    }
+    if (Date.now() >= deadline) break;
+    await sleep(100);
+  }
+  if (fs.existsSync(tmp)) fs.rmSync(tmp);
+  if (!previous) return { ok: false, error, shots };
+  fs.writeFileSync(destFile, previous);
+  return { ok: true, shots };
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -376,6 +464,8 @@ function extractBundleId(appPath) {
 }
 
 module.exports = {
+  launchWithConsole,
+  screenshotWhenStill,
   crawlAndScreenshotIosFast,
   detectNavigationStackPattern,
   // Shared host-side helpers reused by the iOS recorder (src/ios-recorder.js).

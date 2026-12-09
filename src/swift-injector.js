@@ -615,16 +615,22 @@ function generateTaskCode(level1Routes, pushableViews, enumType) {
 ${cases}
             default: level1 = nil
             }
-            guard let level1 else { return }
+            // Nothing to push (the home route): the screen is already showing.
+            guard let level1 else { ${READY_SIGNAL}; return }
             let pushableViews: Set<String> = [
 ${pushableArray}
             ]
             navigationPath = NavigationPath()
             navigationPath.append(level1)
+            var pushed = 1
             for segment in segments.dropFirst() {
                 guard pushableViews.contains(segment) else { break }
                 navigationPath.append(segment)
+                pushed += 1
             }
+            // Every segment pushed: this was the route's last step. Otherwise
+            // a sheet trigger or sub-host further down signals instead.
+            if pushed == segments.count { ${READY_SIGNAL} }
         }`;
 }
 
@@ -944,7 +950,8 @@ function generateSheetTriggerTask(parentViewName, triggers) {
     .filter((t) => t.kind === "bool" || t.synthesizedValue !== null)
     .map(({ stateVar, routeSegment, kind, synthesizedValue }) => {
       const rhs = kind === "item" ? synthesizedValue : "true";
-      return `            if segments.contains("${routeSegment}") { ${stateVar} = ${rhs} }`;
+      // The sheet is the route's last step when it's the last segment.
+      return `            if segments.contains("${routeSegment}") { ${stateVar} = ${rhs}; if segments.last == "${routeSegment}" { ${READY_SIGNAL} } }`;
     })
     .join("\n");
 
@@ -1100,6 +1107,7 @@ ${pushableArray}
             for segment in targetSegments {
                 ${pathVar}.append(segment)
             }
+            ${READY_SIGNAL}
         }`;
 }
 
@@ -1290,6 +1298,19 @@ function findCoverStack(content, rootViewName) {
   return null;
 }
 
+// Printed by the injected code once it has run the route's last navigation
+// step. The host launches with \`simctl launch --console-pty\`, which streams
+// the app's stdout, and takes the screenshot once the screen has settled
+// after this line (src/swift-spike-runner.js). fflush, because a pty may
+// still buffer a line.
+//
+// It waits first until no layer in the app's windows has a one-off animation
+// running (a push, a sheet sliding up), checked every 50ms for up to 1.5
+// seconds. Repeating or long animations (a spinner, a pulse) don't count:
+// they'd never stop. Then the host needs one screenshot, not a series.
+// It's one line so it can go anywhere a statement can.
+const READY_SIGNAL = 'Task { @MainActor in try? await Task.sleep(nanoseconds: 100_000_000); func quiverAnimating(_ l: CALayer) -> Bool { (l.animationKeys() ?? []).contains { k in guard let a = l.animation(forKey: k) else { return false }; return a.repeatCount <= 1 && a.repeatDuration == 0 && !a.autoreverses && a.duration < 2 } || (l.sublayers ?? []).contains(where: quiverAnimating) }; for _ in 0..<30 { let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }; if !windows.contains(where: { quiverAnimating($0.layer) }) { break }; try? await Task.sleep(nanoseconds: 50_000_000) }; print("QUIVER_READY"); fflush(stdout) }';
+
 const NON_INIT_WRAPPERS = new Set([
   "Environment", "EnvironmentObject", "FocusState", "Namespace", "AppStorage",
   "SceneStorage", "GestureState", "ScaledMetric", "FocusedValue", "Query",
@@ -1439,6 +1460,7 @@ fileprivate struct QuiverDeepFlowStack<Root: View>: View {
             for segment in segments[(index + 1)...] {
                 quiverPath.append(segment)
             }
+            ${READY_SIGNAL}
         }
     }
 }
