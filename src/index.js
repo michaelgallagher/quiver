@@ -147,6 +147,7 @@ async function generate(options) {
       outputDir: mapOutputDir,
       startUrl,
       runtimeCrawl,
+      sessionData: (config && config.sessionData) || {},
     });
 
     if (

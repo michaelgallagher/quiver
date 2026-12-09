@@ -1,7 +1,7 @@
 const { chromium } = require("playwright");
 const path = require("path");
 const { rowsFollowForwardLinks } = require("./layout-ranks");
-const { markFailed, reasonForError } = require("./capture-status");
+const { markFailed, reasonForError, isSignInPath } = require("./capture-status");
 const fs = require("fs");
 const {
   startServer,
@@ -282,7 +282,7 @@ async function visitDrivenMap(options) {
           `   ⚠️  ${urlPath} redirected to ${landedPath} — skipping screenshot. ` +
           `You may need to add interaction steps before this visit to set up session state.`,
         );
-        if (!nodes.has(urlPath)) failedVisits.set(urlPath, { reason: "redirect", detail: `redirected to ${landedPath}` });
+        if (!nodes.has(urlPath)) failedVisits.set(urlPath, { reason: isSignInPath(landedPath) ? "needs-sign-in" : "redirect", detail: `redirected to ${landedPath}` });
         continue;
       }
 

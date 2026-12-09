@@ -1,4 +1,15 @@
-const { markCaptured, markFailed, markUnreachable, reasonForError } = require("./capture-status");
+const { markCaptured, markFailed, markUnreachable, reasonForError, isSignInPath } = require("./capture-status");
+
+// The session values (config sessionData) for a page: the longest path
+// prefix that matches it on a segment boundary, or null.
+function sessionDataFor(urlPath, sessionData) {
+  let best = null;
+  for (const prefix of Object.keys(sessionData || {})) {
+    const matches = prefix === "/" || urlPath === prefix || urlPath.startsWith(prefix + "/");
+    if (matches && (!best || prefix.length > best.length)) best = prefix;
+  }
+  return best && Object.keys(sessionData[best]).length ? sessionData[best] : null;
+}
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const path = require("path");
@@ -101,6 +112,7 @@ async function crawlAndScreenshot(graph, options) {
     outputDir,
     startUrl,
     runtimeCrawl = false,
+    sessionData = {},
   } = options;
 
   const screenshotsDir = path.join(outputDir, "screenshots");
@@ -157,6 +169,15 @@ async function crawlAndScreenshot(graph, options) {
           }
           const page = await context.newPage();
 
+          // Set the session this part of the prototype needs (config
+          // sessionData). The request shares the context's cookies.
+          const values = sessionDataFor(requestedPath, sessionData);
+          if (values) {
+            await context.request
+              .get(`${baseUrl}/?${new URLSearchParams(values)}`, { maxRedirects: 0, timeout: 15000 })
+              .catch(() => {});
+          }
+
           const url = `${baseUrl}${requestedPath}`;
 
           const response = await page.goto(url, {
@@ -181,7 +202,7 @@ async function crawlAndScreenshot(graph, options) {
             console.warn(
               `   ⚠️  ${requestedPath} redirected to ${landedPath} — skipping screenshot`,
             );
-            markFailed(node, "redirect", `redirected to ${landedPath}`);
+            markFailed(node, isSignInPath(landedPath) ? "needs-sign-in" : "redirect", `redirected to ${landedPath}`);
             await context.close();
             continue;
           }
@@ -907,4 +928,5 @@ module.exports = {
   stopServer,
   extractRuntimeLinks,
   urlToFilename,
+  sessionDataFor,
 };

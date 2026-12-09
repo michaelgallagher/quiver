@@ -91,6 +91,20 @@ npx quiver /path/to/prototype --scenario clinic-workflow --serve --port 3000
 | `record` | Interactive recording -- click through your prototype in a browser | Quick maps, exploration, non-technical users |
 | `audit` | Static analysis plus runtime crawl of every discoverable page | Debugging and coverage checks |
 
+## Pages that need a signed-in user
+
+Some prototypes gate whole sections behind a kind of user, such as an admin area or a regional view. The static crawl uses the prototype's default session, so those pages redirect to a sign-in page and the map marks them NEEDS SIGN-IN. To capture them, set the session for each section in `quiver.config.yml`:
+
+```yaml
+sessionData:
+  /admin:
+    currentUserId: "123"
+  /regions:
+    currentUserId: "456"
+```
+
+Before capturing a page, Quiver sends the values for the longest matching path prefix as a query string in the same browser session. NHS and GOV.UK prototype kits save query values into the session data, so this works with them as they are. Use whatever keys your prototype's sign-in check reads. A prefix matches the path and everything below it, so `/regions` covers `/regions/messages`.
+
 ## `serve` subcommand
 
 Run a local web server over an output directory. Adds REST endpoints for collaborative features. Equivalent to `--serve` on the main generate command but works against an already-generated output dir without regenerating.

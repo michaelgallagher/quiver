@@ -514,6 +514,17 @@ Fixed on the way: scenario runs wrote `graph-data.json` again after building the
 
 Tests: two more in `test/capture-status.test.js`, for the counts and order of reasons, and for `buildViewer` returning coverage and keeping the statuses in `graph-data.json`. The header, list and panel were checked in a browser on the 91-screen iOS map: "75 of 91 captured, 16 not", one NO ROUTE group of 16, no page errors.
 
+**4.3 The web gap (2026-12-09, fix in place, fresh crawl not yet run).** On the 246-page static web map, 54 pages have no screenshot. Grouped by section from the saved map: 22 under one regional section, 15 under an admin support section, 10 under a vaccines section, 4 in an application flow, 2 in recording and 1 in setup. The prototype's routes explain the biggest group. It gates the regional section behind a user with regions and the support section behind an admin user, and sends anyone else to its sign-in page. The default session is an organisation user, so the crawl was redirected on all 37 of those pages. Before 4.1 that showed only as a console warning.
+
+The fix is general:
+
+- *A reason for it.* A redirect that lands on a sign-in path (`auth`, `sign-in`, `login` as a path segment) is now `needs-sign-in`, in both the static crawl and scenarios, with an explanation that points at the config option. Other prototypes with the same problem will see it in the coverage summary.
+- *A way past it.* The config option `sessionData` maps path prefixes to session values. Before capturing a page, the crawler sends the values for the longest matching prefix as a query string in the same browser context, so the page loads with that session. NHS and GOV.UK prototype kits save query values into the session before the prototype's own routes run, so no change to the prototype is needed. The values are whatever its sign-in check reads, for example the current user's id. It's documented in `docs/cli-reference.md`.
+
+Tests: `test/session-data.test.js` (4 tests) covers prefix matching, sign-in paths, reading the config, and a real crawl of a tiny fake prototype that gates one section. That section comes out `needs-sign-in` without `sessionData` and captured with it.
+
+Still to do: a fresh crawl of the large static web prototype, with `sessionData` for its two gated sections, to measure the change and group what's left by the new reasons. Pages with ids in their routes are likely to show up next as `http-404`, because the static map names them after their template files, not their routes. The 10 vaccines pages need a look once their reasons are recorded.
+
 ## Phase 5: faster native capture
 
 Measure first. `src/phase-timer.js` already times each phase. Write those timings into `meta.json` and record a baseline for the local iOS and Android prototypes, from both cold and warm starts.

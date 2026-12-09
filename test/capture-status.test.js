@@ -131,7 +131,7 @@ test("buildViewer returns coverage and keeps the statuses in graph-data.json", a
         { id: "/a", urlPath: "/a", type: "page", screenshot: "a.png" },
         { id: "/b", urlPath: "/b", type: "page" },
       ],
-      edges: [{ from: "/a", to: "/b" }],
+      edges: [{ source: "/a", target: "/b" }],
     }, dir, true, null, { quiet: true });
     assert.equal(coverage.captured, 1);
     assert.equal(coverage.notCaptured, 1);

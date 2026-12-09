@@ -25,6 +25,7 @@ On a map with screenshots, every page or screen has a capture status (`captureSt
 
 | Reason | Status | Meaning |
 |---|---|---|
+| `needs-sign-in` | failed | The page redirected to a sign-in page. Set the session with `sessionData` (see the [CLI reference](cli-reference.md#pages-that-need-a-signed-in-user)) |
 | `redirect` | failed | The page redirected, usually because it needs answers or session data from earlier pages |
 | `http-404`, `http-500`, … | failed | The page answered with that HTTP status |
 | `timeout`, `load-error` | failed | The page didn't load |

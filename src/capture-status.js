@@ -19,6 +19,7 @@
 
 const REASONS = {
   // failed
+  "needs-sign-in": { status: "failed", short: "NEEDS SIGN-IN", text: "The page redirected to a sign-in page, so it needs a different signed-in user. Use sessionData in the config to set the session for this part of the prototype." },
   redirect: { status: "failed", short: "REDIRECTED", text: "The page redirected somewhere else, usually because it needs answers or session data from earlier pages." },
   timeout: { status: "failed", short: "TIMED OUT", text: "The page didn't load in time." },
   "load-error": { status: "failed", short: "LOAD ERROR", text: "The page couldn't be loaded." },
@@ -66,6 +67,12 @@ function markFailed(node, reason, detail) {
 
 function markUnreachable(node, reason, detail) {
   setStatus(node, "unreachable", reason, detail);
+}
+
+// A redirect that landed on a sign-in page means the page needs a signed-in
+// user (or a different one), not answers from earlier pages.
+function isSignInPath(urlPath) {
+  return /(^|\/)(auth|sign-?in|log-?in|login)(\/|-|$)/i.test(String(urlPath || ""));
 }
 
 // A Playwright navigation error → reason.
@@ -197,5 +204,6 @@ module.exports = {
   markFailed,
   markUnreachable,
   reasonForError,
+  isSignInPath,
   finishCaptureStatus,
 };

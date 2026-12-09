@@ -153,6 +153,12 @@ function defaultConfig() {
     // Opt-in: defaults to disabled so existing runs stay deterministic and
     // don't make unexpected network calls. Enable per-prototype via config or
     // via the --web-jumpoffs CLI flag.
+    // Session values to set before capturing pages under a path prefix,
+    // for prototypes whose sections need a particular signed-in user:
+    //   sessionData: { "/regions": { currentUserId: "123" } }
+    // Set through the query string, which prototype kits save into the
+    // session (NHS and GOV.UK kits' autoStoreData). The longest prefix wins.
+    sessionData: {},
     webJumpoffs: {
       enabled: false,
       maxDepth: 3,
@@ -257,6 +263,21 @@ function validateConfig(raw) {
           config.runtimeMapping.filters[key] = rm.filters[key];
         }
       }
+    }
+  }
+
+  // Session data per path prefix (plan Phase 4.3)
+  if (raw.sessionData && typeof raw.sessionData === "object" && !Array.isArray(raw.sessionData)) {
+    for (const [prefix, values] of Object.entries(raw.sessionData)) {
+      if (!prefix.startsWith("/") || !values || typeof values !== "object" || Array.isArray(values)) {
+        console.warn(`   ⚠️  sessionData: ignoring "${prefix}" (needs a path starting with / and an object of values)`);
+        continue;
+      }
+      const clean = {};
+      for (const [k, v] of Object.entries(values)) {
+        if (["string", "number", "boolean"].includes(typeof v)) clean[k] = String(v);
+      }
+      config.sessionData[prefix.replace(/\/+$/, "") || "/"] = clean;
     }
   }
 
