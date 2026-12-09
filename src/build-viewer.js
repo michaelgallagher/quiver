@@ -2519,7 +2519,7 @@ function generateViewerJs() {
     if (hasScreenshots && !hideScreenshots && node.screenshot) {
       html += '<img class="panel-screenshot" src="' + node.screenshot + '" alt="Screenshot of ' + escapeHtml(node.label) + '" />';
     }
-    if (node.captureStatus && node.captureStatus !== 'captured') {
+    if (node.captureStatus && (node.captureStatus !== 'captured' || node.captureReason)) {
       const info = captureReasonInfo(node.captureReason);
       const heading = node.screenshot ? 'Captured with a problem' : 'Not captured';
       html += '<div class="panel-uncaptured">' + heading + '<span>' + escapeHtml(info.text) + '</span>'

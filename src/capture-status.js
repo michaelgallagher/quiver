@@ -18,6 +18,8 @@
  */
 
 const REASONS = {
+  // captured, with a problem
+  "guessed-params": { status: "captured", short: "GUESSED ID", text: "Captured, but the route needed a value (such as an ID) that Quiver couldn't find, so it used a placeholder. The screen may show no record or the wrong one. Set a real value with overrides.<screen>.params in the config." },
   // failed
   "needs-sign-in": { status: "failed", short: "NEEDS SIGN-IN", text: "The page redirected to a sign-in page, so it needs a different signed-in user. Use sessionData in the config to set the session for this part of the prototype." },
   redirect: { status: "failed", short: "REDIRECTED", text: "The page redirected somewhere else, usually because it needs answers or session data from earlier pages." },
@@ -147,8 +149,10 @@ function finishCaptureStatus(graph, hasScreenshots) {
 /**
  * Coverage of a finished map (plan Phase 4.2): how many screens were found,
  * captured and not captured, with the misses grouped by reason, most first.
- * "captured" counts only clean captures; a page captured with a problem (an
- * HTTP error page) counts as failed under its reason. Returns null for maps
+ * An HTTP error page counts as failed under its reason. A screen captured
+ * with a problem that doesn't stop it being the right screen (a guessed
+ * route ID) counts as captured, in capturedWithProblems, and its reason is
+ * listed in byReason with status "captured". Returns null for maps
  * without screenshots.
  */
 function summarizeCoverage(graph, hasScreenshots) {
@@ -157,8 +161,17 @@ function summarizeCoverage(graph, hasScreenshots) {
   let captured = 0;
   let failed = 0;
   let unreachable = 0;
+  let capturedWithProblems = 0;
   for (const n of graph.nodes) {
-    if (n.captureStatus === "captured") { captured++; continue; }
+    if (n.captureStatus === "captured") {
+      captured++;
+      // Captured, but with a problem worth listing (a guessed route ID).
+      if (n.captureReason) {
+        capturedWithProblems++;
+        counts.set(n.captureReason, (counts.get(n.captureReason) || 0) + 1);
+      }
+      continue;
+    }
     if (n.captureStatus === "failed") failed++;
     else unreachable++;
     const reason = n.captureReason || "unknown";
@@ -174,6 +187,7 @@ function summarizeCoverage(graph, hasScreenshots) {
   return {
     found: graph.nodes.length,
     captured,
+    capturedWithProblems,
     notCaptured: failed + unreachable,
     failed,
     unreachable,
@@ -186,11 +200,13 @@ function formatCoverage(coverage) {
   if (!coverage) return [];
   const lines = [
     `Coverage: ${coverage.captured} of ${coverage.found} screens captured` +
+      (coverage.capturedWithProblems ? ` (${coverage.capturedWithProblems} with a problem)` : "") +
       (coverage.notCaptured ? `, ${coverage.notCaptured} not (${coverage.failed} failed, ${coverage.unreachable} unreachable)` : ""),
   ];
-  for (const { reason, count } of coverage.byReason) {
+  for (const { reason, count, status } of coverage.byReason) {
     const info = reasonInfo(reason) || REASONS.unknown;
-    lines.push(`  ${String(count).padStart(4)}  ${reason.padEnd(22)} ${info.text}`);
+    const note = status === "captured" ? "(captured) " : "";
+    lines.push(`  ${String(count).padStart(4)}  ${reason.padEnd(22)} ${note}${info.text}`);
   }
   return lines;
 }

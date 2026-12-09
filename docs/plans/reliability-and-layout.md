@@ -553,6 +553,16 @@ The plan on the prototype gives the prescription flow's Steps 3–6 their own ro
 
 Tests: `test/swift-deep-flow.test.js` (6 tests). 249 tests: 242 pass, 7 known gaps, 0 fail.
 
+**4.5 Android guessed route IDs (2026-12-09).** As found in 4.1, the Android generator never leaves a parameter unresolved. When a route's `{placeholder}` has no override, no declared default and no sample in the ViewModel, it falls back to a value by type (`"1"`, `"0"`, `"false"`). The screen opens, but probably not on a real record. `substitutePlaceholders` now returns those parameters as `guessed`, and `planAndroidTests` carries them on each test. After capture, `src/kotlin-crawler.js` marks a screen captured with a guess as `captured` with reason `guessed-params`, and the detail lists the values and the route used.
+
+A screenshot taken with a guessed ID is still a capture, so `captured` can now carry a reason. `summarizeCoverage` counts these in `capturedWithProblems` and lists their reason in `byReason` with status `captured`. The run's summary says "N of M screens captured (K with a problem)". The viewer panel shows "Captured with a problem" for any captured screen with a reason.
+
+On the Android prototype (parsed only, no build or device run), 12 of 38 screens have parameterised routes. Eight resolve properly: one from a declared default, seven from ViewModel samples. Four would be guesses: a message, a medicine and two prescription pages. One of the four, the message, happens to match a real record. The capture code that marks screens runs only after an on-device run, so it was checked by loading the module and by unit tests on the plan, not on a device.
+
+Tests: two more in `test/capture-status.test.js`, for which parameters count as guessed (not overrides or ViewModel samples), and for coverage counting a guessed capture. 251 tests: 244 pass, 7 known gaps, 0 fail.
+
+**Phase 4 status.** Steps 1–5 are done. Of the "done when" criteria: every map reports coverage, and every screen without a screenshot has a reason. On the iOS demo the prescription sheet flow is captured, Steps 2–6. Left open: the web prototype's remaining redirects, which need per-page setup, and the iOS parser coverage gap found in 4.4.
+
 ## Phase 5: faster native capture
 
 Measure first. `src/phase-timer.js` already times each phase. Write those timings into `meta.json` and record a baseline for the local iOS and Android prototypes, from both cold and warm starts.

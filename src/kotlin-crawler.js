@@ -132,6 +132,7 @@ async function crawlAndScreenshotAndroid(graph, options) {
     // missing: skipped when the test was written, or no screenshot came back.
     const plan = planAndroidTests(graph, overrides || {});
     const tested = new Set(plan.tests.map((t) => t.id));
+    const guessedBy = new Map(plan.tests.filter((t) => t.guessed).map((t) => [t.id, t]));
     const skippedBy = new Map(plan.skipped.map((s) => [s.id, s]));
     for (const node of graph.nodes) {
       if (node.type !== "screen") continue;
@@ -139,7 +140,15 @@ async function crawlAndScreenshotAndroid(graph, options) {
       const filePath = path.join(screenshotsDir, filename);
       if (fs.existsSync(filePath)) {
         node.screenshot = `screenshots/${filename}`;
-        markCaptured(node);
+        if (guessedBy.has(node.id)) {
+          // Captured, but on a made-up ID: the screen may show no record or
+          // the wrong one. Set a real one with overrides.<id>.params.
+          const t = guessedBy.get(node.id);
+          markCaptured(node, "guessed-params",
+            `${t.guessed.map((g) => `${g.name} = ${g.value}`).join(", ")} (route ${t.route})`);
+        } else {
+          markCaptured(node);
+        }
         captured++;
       } else if (skippedBy.has(node.id)) {
         markUnreachable(node, skippedBy.get(node.id).code, skippedBy.get(node.id).reason);

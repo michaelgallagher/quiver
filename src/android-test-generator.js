@@ -34,7 +34,8 @@ function sanitizeFilename(id) {
  */
 /**
  * Decide which screens get a capture test. Returns { tests, skipped }:
- * tests are { safeId, route, id }, skipped are { id, reason, code }, where
+ * tests are { safeId, route, id, guessed? } (guessed: parameters filled with
+ * a type fallback, see substitutePlaceholders), skipped are { id, reason, code }, where
  * code is a capture reason (src/capture-status.js): "no-route" for a screen
  * with no NavHost entry, "unresolved-params" for a route with a {placeholder}
  * no value could be found for.
@@ -66,7 +67,7 @@ function planAndroidTests(graph, overrides = {}) {
     // override.params → declared defaultValue → type-aware fallback.
     if (/\{[^}]+\}/.test(node.rawRoute)) {
       const overrideParams = (override && override.params) || {};
-      const { route: resolved, unresolved } = substitutePlaceholders(
+      const { route: resolved, unresolved, guessed } = substitutePlaceholders(
         node.rawRoute,
         node.navArgs || [],
         overrideParams,
@@ -79,7 +80,12 @@ function planAndroidTests(graph, overrides = {}) {
         });
         continue;
       }
-      tests.push({ safeId: sanitizeFilename(node.id), route: resolved, id: node.id });
+      tests.push({
+        safeId: sanitizeFilename(node.id),
+        route: resolved,
+        id: node.id,
+        ...(guessed.length ? { guessed } : {}),
+      });
       continue;
     }
 
@@ -204,13 +210,16 @@ function renderTestMethod({ safeId, route }) {
  *
  * URL-encodes string values so multi-segment paths don't break the route.
  *
- * Returns { route, unresolved }. `unresolved` lists placeholders that had no
- * value at all — shouldn't normally happen since we always have a fallback,
- * but surfaces here if a navArg is malformed.
+ * Returns { route, unresolved, guessed }. `unresolved` lists placeholders
+ * that had no value at all — shouldn't normally happen since we always have a
+ * fallback, but surfaces here if a navArg is malformed. `guessed` lists
+ * { name, value } for placeholders filled by the type fallback ("1", "0",
+ * "false"): the screen opens, but probably not on a real record.
  */
 function substitutePlaceholders(rawRoute, navArgs, overrideParams) {
   const byName = new Map(navArgs.map((a) => [a.name, a]));
   const unresolved = [];
+  const guessed = [];
 
   const route = rawRoute.replace(/\{([^}]+)\}/g, (_, name) => {
     if (Object.prototype.hasOwnProperty.call(overrideParams, name)) {
@@ -233,10 +242,11 @@ function substitutePlaceholders(rawRoute, navArgs, overrideParams) {
       unresolved.push(name);
       return `{${name}}`;
     }
+    guessed.push({ name, value: fallback });
     return encodeForRoute(fallback);
   });
 
-  return { route, unresolved };
+  return { route, unresolved, guessed };
 }
 
 function fallbackForType(type) {

@@ -68,7 +68,7 @@ test("maps without screenshots are left alone", () => {
 
 test("every reason has a status, a short label and an explanation", () => {
   for (const [key, info] of Object.entries(REASONS)) {
-    assert.ok(["failed", "unreachable"].includes(info.status), key);
+    assert.ok(["captured", "failed", "unreachable"].includes(info.status), key);
     assert.ok(info.short && info.text, key);
   }
   assert.equal(reasonInfo("http-405").short, "HTTP 405");
@@ -140,4 +140,37 @@ test("buildViewer returns coverage and keeps the statuses in graph-data.json", a
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("android: parameters filled by the type fallback are reported as guessed", () => {
+  const graph = {
+    nodes: [
+      { id: "message", type: "screen", rawRoute: "messages/{messageId}", navArgs: [{ name: "messageId", type: "StringType" }] },
+      { id: "person", type: "screen", rawRoute: "people/{personId}", navArgs: [{ name: "personId", type: "StringType", sampleValue: "trusted-1" }] },
+      { id: "dose", type: "screen", rawRoute: "doses/{n}", navArgs: [{ name: "n", type: "IntType" }] },
+    ],
+    edges: [],
+  };
+  const byId = (plan) => Object.fromEntries(plan.tests.map((t) => [t.id, t]));
+  const t = byId(planAndroidTests(graph, { dose: { params: { n: 2 } } }));
+  assert.deepEqual(t.message.guessed, [{ name: "messageId", value: "1" }]);
+  assert.equal(t.message.route, "messages/1");
+  assert.equal(t.person.guessed, undefined, "a sample from the ViewModel isn't a guess");
+  assert.equal(t.dose.guessed, undefined, "an override isn't a guess");
+  assert.equal(t.dose.route, "doses/2");
+});
+
+test("coverage: captured with a guessed ID counts as captured, with its reason listed", () => {
+  const { summarizeCoverage, formatCoverage, markCaptured } = require("../src/capture-status");
+  const guessed = { id: "message", type: "screen", screenshot: "m.png" };
+  markCaptured(guessed, "guessed-params", "messageId = 1");
+  const { graph } = finishCaptureStatus({
+    nodes: [guessed, { id: "home", type: "screen", screenshot: "h.png" }, { id: "lost", type: "screen" }],
+    edges: [],
+  }, true);
+  assert.equal(graph.nodes[0].captureReason, "guessed-params", "kept by the finishing pass");
+  const c = summarizeCoverage(graph, true);
+  assert.deepEqual([c.captured, c.capturedWithProblems, c.notCaptured], [2, 1, 1]);
+  assert.deepEqual(c.byReason.find((r) => r.reason === "guessed-params"), { reason: "guessed-params", status: "captured", count: 1 });
+  assert.match(formatCoverage(c)[0], /2 of 3 screens captured \(1 with a problem\), 1 not/);
 });

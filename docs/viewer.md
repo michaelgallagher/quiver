@@ -32,12 +32,13 @@ On a map with screenshots, every page or screen has a capture status (`captureSt
 | `screenshot-failed` | failed | The screen loaded, or was visited, but the screenshot failed |
 | `launch-failed` | failed | The iOS app couldn't be launched to the screen |
 | `not-captured-on-device` | failed | An Android capture test ran, but no screenshot came back |
+| `guessed-params` | captured | Android only. Captured, but a route parameter (such as an ID) had no known value, so a placeholder was used. The screen may show no record or the wrong one. Set a real value with `overrides.<screen>.params` |
 | `no-route` | unreachable | No way to open the screen directly (an iOS screen deep in a NavigationLink chain, an Android screen with no NavHost entry, a web path with no usable URL) |
 | `not-visited` | unreachable | Linked from a scenario or recording, but not visited |
 | `external` | unreachable | Opens outside the prototype |
 | `unknown` | unreachable | The run didn't record why, which is usual for maps made before capture statuses |
 
-The header shows how many screens were captured, such as "75 of 91 captured, 16 not". "16 not" opens a list of the screens that weren't captured, grouped by reason with the most common first. Choose a screen in the list to go to it and open its panel. The same counts are printed at the end of every run and saved as `coverage` in the map's `meta.json` (`found`, `captured`, `notCaptured`, `failed`, `unreachable`, and `byReason`), and the collection index shows "N of M captured" on each map's card. A page captured with a problem, such as an HTTP error page, counts as not captured.
+The header shows how many screens were captured, such as "75 of 91 captured, 16 not". "16 not" opens a list of the screens that weren't captured, grouped by reason with the most common first. Choose a screen in the list to go to it and open its panel. The same counts are printed at the end of every run and saved as `coverage` in the map's `meta.json` (`found`, `captured`, `notCaptured`, `failed`, `unreachable`, and `byReason`), and the collection index shows "N of M captured" on each map's card. A page that answered with an HTTP error counts as not captured. A screen captured with a guessed ID counts as captured. The run's summary says how many were "with a problem" (`capturedWithProblems` in `meta.json`), and its panel explains the guess.
 
 The reasons are defined in [`src/capture-status.js`](../src/capture-status.js). Each pipeline records what it knows where it knows it, and the viewer build fills in the rest from what the map shows. Maps without screenshots have no capture status.
 

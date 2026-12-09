@@ -98,7 +98,7 @@ Routes like `message_detail/{messageId}` need a concrete value before `navigate(
 3. **Seed ID extracted from the ViewModel** — when the screen's lambda calls something like `vm.getTrustedPerson(id)`, the parser looks for `MutableStateFlow(listOf(TrustedPerson(id = "trusted-1", ...)))` in the ViewModel and uses that ID
 4. **Type-aware fallback** — `StringType` → `"1"`, `BoolType` → `"false"`, `Int/LongType` → `"0"`, `FloatType` → `"0.0"`
 
-In practice most routes resolve automatically. Add an override only when you want a specific seed record, or when the auto-resolved fallback hits a dead end.
+In practice most routes resolve automatically. Only step 4 is a guess: the screen opens, but probably not on a real record, so it may show nothing or the wrong data. Screens captured with a guess are marked GUESSED ID in the map's panel, with the values used (`captureReason: "guessed-params"`). The coverage summary at the end of the run counts them as "with a problem". Add an override for those, or when you want a specific seed record.
 
 ## Config file (`quiver.config.yml`)
 
