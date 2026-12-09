@@ -390,6 +390,27 @@ The layout itself barely changes crossings. Most of the crossings measured befor
 
 Tests: three Swift parser tests (preview code and hosts left out, a used View struct with "Preview" in its name kept, and preview-block stripping), all failing on the old parser. The Swift fixture gains a preview host with a link, a named `#Preview` and a `PreviewProvider`. A new sheet-flow check places the unreachable step on a labelled shelf after the columns. The builder test for orphans now expects unreachable, not start. Three known gaps are cleared: sheet-flow's "unreachable first step is not a start column" and "forward links don't cross", and preview-host's "a preview host is not a start column". 20 known gaps remain across the test suites. The "iOS: orphaned nodes" entry in `future-ideas.md` is marked done.
 
+**3.9 Static web columns (2026-12-09).** A new module, `src/web-sections.js`, gives web maps with no start pages, tabs, rows or visit order a column per URL section. `buildViewer` runs it, so it applies to static maps built without `--from` and to any saved map when its viewer is rebuilt. `scripts/lib/rerank.js` runs it too, so the layout report can measure saved maps.
+
+The plan's rule, the first path segment with the most-linked page as start, needed three changes once it met real maps:
+
+- *Kit folders.* A section whose pages mostly sit in two or more subfolders is split by subfolder. Without this, a kit-style `/pages/` folder is one 194-page column. A section of one page joins its parent's column, and top-level pages with nothing below them share the root column.
+- *Entry page, not most-linked.* In a linear flow every page has one incoming link, so "most-linked" picked a page halfway down the flow. The start is now the page other sections link to most, then the one that reaches most of its section, then the most-linked overall.
+- *Unlinked pages hang under the start.* Static analysis finds few links inside a section: 9 in a 47-page section on the 326-page map. Pages the entry page doesn't reach used to sit beside it as extra roots, which made every column one very wide row. They're now one row down, and the layout hangs them under the start, after the pages it links to, so many of them wrap into the leaf grid (3.3). This rule is generic: a parentless card one row below its column's start hangs under the start. No native map has such cards, so native layouts don't change.
+
+Section starts are start nodes, so their badge shows the section path instead of START, and the details panel names the section. Links between sections are cross-column links, which the viewer hides by default.
+
+| Map (local, re-ranked) | Columns | Area | Canvas | Crossings (all links) | Crossings inside sections | Upward (inside sections) | Through cards |
+|---|---|---|---|---|---|---|---|
+| Web, 326 pages | 0 → 27 | 183.9M → 66.3M | 33678×5460 → 24608×2695 | 2152 → 4139 | 140 | 4 → 112 (21) | 30 → 13 |
+| Web, 246 pages | 0 → 18 | 92.9M → 49.9M | 17008×5460 → 18500×2695 | 926 → 915 | 244 | 13 → 48 (36) | 12 → 14 |
+
+Maps are half as tall and a third to two thirds the area. The crossing and upward counts include links between sections (211 and 51 of them), which now run between columns and are hidden by default. Before this step every link was drawn. Counting only links inside sections, which are the ones shown by default, crossings are 140 and 244. Native maps are unchanged.
+
+What's not better: both maps are now one long band of columns, wider relative to their height (aspect ratio 6.2 → 9.1 and 3.1 → 6.9). Wrapping columns into several bands would fix that and is a separate change. Some section pages link up to a page on a higher row, because the unlinked pages that hang under the start can link to each other in any direction.
+
+Tests: a new `test/web-sections.test.js` (9 tests) covers the root column, splitting by subfolder (and not when few pages sit in subfolders), folding one-page sections, the entry-page choice, unlinked pages staying in the column a row down and wrapping into a grid, maps with structure left alone, and the input graph left unchanged. The static-sections fixture now goes through `assignSectionColumns` as the viewer build does, which clears its "each URL section is its own column" known gap. 19 known gaps remain. The "Virtual subgraph-owner inference for web static maps" entry in `future-ideas.md` is marked replaced.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

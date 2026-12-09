@@ -11,10 +11,12 @@
  *     builders treat tab siblings as lateral)
  *
  * It's an approximation of a full rebuild, good enough to preview a ranking
- * change. Only native column maps are re-ranked: scenario maps (visitOrder)
- * and maps without column owners are returned unchanged.
+ * change. Native column maps are re-ranked, and web maps with no structure
+ * get section columns (src/web-sections.js). Scenario maps (visitOrder) are
+ * returned unchanged.
  */
 const { assignSubgraphLayout } = require("../../src/layout-ranks");
+const { assignSectionColumns } = require("../../src/web-sections");
 
 function canRerank(graph) {
   return (
@@ -24,8 +26,25 @@ function canRerank(graph) {
   );
 }
 
+const BUILDER_FIELDS = ["layoutRank", "subgraphOwner", "isStartNode", "startOrder", "isOrphanRoot", "unreachable", "section"];
+
 function rerankGraph(graph) {
-  if (!canRerank(graph)) return { graph, reranked: false };
+  if (graph.nodes.some((n) => n.section !== undefined)) {
+    // Already in section columns: assign them again from scratch.
+    const nodes = graph.nodes.map((n) => {
+      const c = { ...n };
+      for (const k of BUILDER_FIELDS) delete c[k];
+      return c;
+    });
+    const sectioned = assignSectionColumns({ ...graph, nodes });
+    return { graph: sectioned.graph, reranked: sectioned.applied };
+  }
+  if (!canRerank(graph)) {
+    // Static web maps saved before section columns (plan Phase 3.9) get them
+    // here, the same way the viewer build adds them.
+    const sectioned = assignSectionColumns(graph);
+    return { graph: sectioned.graph, reranked: sectioned.applied };
+  }
   const nodes = graph.nodes.map((n) => ({ ...n }));
   const edges = graph.edges.map((e) => ({ ...e }));
 
@@ -44,14 +63,7 @@ function rerankGraph(graph) {
     }
   }
 
-  for (const n of nodes) {
-    delete n.layoutRank;
-    delete n.subgraphOwner;
-    delete n.isStartNode;
-    delete n.startOrder;
-    delete n.isOrphanRoot;
-    delete n.unreachable;
-  }
+  for (const n of nodes) for (const k of BUILDER_FIELDS) delete n[k];
   assignSubgraphLayout({ nodes, edges, primaryStarts, lateralEdgePairs });
   return { graph: { ...graph, nodes, edges }, reranked: true };
 }

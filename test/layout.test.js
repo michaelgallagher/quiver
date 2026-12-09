@@ -150,7 +150,6 @@ const KNOWN_GAPS = {
   "sheet-flow / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "hub-shortcut / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "tall-screenshot / same graph in a different order gives the same layout": "layout depends on node and edge order",
-  "static-sections / each URL section is its own column": "static web maps have no section columns (plan Phase 3.9)",
   "static-sections / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "preview-host / same graph in a different order gives the same layout": "layout depends on node and edge order",
   "scenario-visits / same graph in a different order gives the same layout": "layout depends on node and edge order",

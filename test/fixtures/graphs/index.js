@@ -12,6 +12,7 @@
 const { assignSubgraphLayout } = require("../../../src/layout-ranks");
 const { inferVirtualSubgraphOwners } = require("../../../src/infer-subgraph-owners");
 const { dropDanglingEdges } = require("../../../src/drop-dangling-edges");
+const { assignSectionColumns } = require("../../../src/web-sections");
 
 function edge(spec, extra = {}) {
   const [pair, type = "link"] = spec.split(":");
@@ -120,7 +121,8 @@ function tallScreenshot() {
   return graph;
 }
 
-// 7. A static web map with no start page, grouped by URL section.
+// 7. A static web map with no start page, grouped by URL section. Run
+//    through assignSectionColumns, as buildViewer does.
 function staticSections() {
   const edges = [
     "/apply/start>/apply/name", "/apply/name>/apply/date-of-birth", "/apply/date-of-birth>/apply/check", "/apply/check>/apply/done",
@@ -128,7 +130,8 @@ function staticSections() {
     "/help/index>/help/contact", "/help/index>/help/faq",
     "/account/home>/apply/start",
   ].map((s) => edge(s));
-  return { nodes: nodesFor(edges, [], "page"), edges };
+  // The viewer build gives structure-less web maps section columns.
+  return assignSectionColumns({ nodes: nodesFor(edges, [], "page"), edges }).graph;
 }
 
 // 8. A development-only preview host that renders the home screen. The Swift

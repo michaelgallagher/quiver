@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { dropDanglingEdges } = require("./drop-dangling-edges");
+const { assignSectionColumns } = require("./web-sections");
 
 // Stamped onto meta.json so the upgrade command can decide whether a map
 // needs migration or just a straight rebake. Bump on breaking shape changes
@@ -25,6 +26,10 @@ async function buildViewer(
   // Links to pages that aren't on the map (beyond the crawl's reach) are
   // never drawn, so don't store them.
   ({ graph } = dropDanglingEdges(graph));
+
+  // Web maps with no start or tab structure get a column per URL section
+  // (plan Phase 3.9). Maps that already have structure are left alone.
+  ({ graph } = assignSectionColumns(graph));
 
   // Read saved positions and hidden nodes if they exist (regeneration merge).
   // Both are persisted to disk by the server (PUT /api/maps/:name/{positions,hidden}).
@@ -2357,7 +2362,8 @@ function generateViewerJs() {
         badge.setAttribute('y', -6);
         badge.setAttribute('text-anchor', 'middle');
         badge.setAttribute('class', 'start-node-badge');
-        badge.textContent = 'START';
+        // Section columns (static web maps) are labelled with their section.
+        badge.textContent = node.section || 'START';
         group.appendChild(badge);
       }
 
@@ -2459,7 +2465,9 @@ function generateViewerJs() {
     html += '<dt>File</dt><dd>' + escapeHtml(node.filePath || '–') + '</dd>';
     html += '<dt>Type</dt><dd>' + escapeHtml(node.type || '–') + '</dd>';
     if (node.hub) html += '<dt>Hub</dt><dd>' + escapeHtml(node.hub) + '</dd>';
-    if (node.isStartNode) html += '<dt>Role</dt><dd>Start page (--from)</dd>';
+    if (node.isStartNode && node.section) html += '<dt>Role</dt><dd>Entry page for ' + escapeHtml(node.section) + ', at the top of its column</dd>';
+    else if (node.isStartNode) html += '<dt>Role</dt><dd>Start page (--from)</dd>';
+    if (node.section && !node.isStartNode) html += '<dt>Section</dt><dd>' + escapeHtml(node.section) + '</dd>';
     if (node.unreachable) html += '<dt>Reachability</dt><dd>Not reachable from a start screen: no link from a start screen leads here.</dd>';
     if (node.scenario) html += '<dt>Scenario</dt><dd>' + escapeHtml(node.scenario) + '</dd>';
     if (node.staticEnriched) html += '<dt>Enriched</dt><dd>Static analysis</dd>';

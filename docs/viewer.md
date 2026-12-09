@@ -76,6 +76,18 @@ Within a column, screens are laid out as a tree. Each screen hangs under one par
 
 Screens no start screen reaches (dead code, or a screen the parser can't find a route to) don't become start columns. They go on a shelf after the columns, in a dashed box labelled **Not reachable from a start screen**, laid out the same way. Their details panel and screen-reader label say so too. Links from the shelf into the map are cross-column links, so they're hidden until you point at one of the screens.
 
+#### Static web maps: a column per URL section
+
+A web map with no start pages, tabs or visit order (a static map built without `--from`) gets its columns from its URLs when the viewer is built ([`src/web-sections.js`](../src/web-sections.js)):
+
+- Pages are grouped by the first segment of their path: `/apply/…`, `/account/…`. Top-level pages with nothing below them (`/start`, `/clear-data`) share one column with `/`, which comes first.
+- A section whose pages mostly sit in two or more subfolders is split by subfolder, so a kit-style `/pages/` folder becomes `/pages/messages`, `/pages/profile` and so on, plus a `/pages` column for the pages directly inside it. A section of one page joins its parent's column.
+- Each column starts with the section's entry page: the page other sections link to most, then the one that reaches most of its section, then the most-linked page overall. Its badge shows the section path instead of START. Larger sections come first.
+- Pages the entry page doesn't link to hang under it after the pages it does link to, wrapping into a grid when there are many. Static analysis often finds few links inside a section, so this keeps a section compact instead of one long row.
+- Links between sections are cross-column links, hidden until you point at a page.
+
+Maps with `--from` start pages are laid out from those pages instead.
+
 ### With ranks but no owners — Dagre tree shape on rank rows
 
 When nodes carry `layoutRank` but no `subgraphOwner` (typical for iOS prototypes without explicit tabs, and for many web scenarios), the tool keeps Dagre's computed X positions — Dagre laid out the actual edges with `rankdir: 'TB'`, so its X reflects tree structure (children sit horizontally under their parents). Y is overridden with rank-based stacking so rank rows align cleanly. Dagre's X was worked out for its own rows, so two cards it put on different rows can land on the same row here. Cards on each row are pushed apart, keeping Dagre's left-to-right order, until they're a gap apart.

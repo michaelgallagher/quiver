@@ -6,6 +6,7 @@
 2. **Parses** each template for `href` links, `<form action>` attributes, JS redirects, and `{% if %}` conditional blocks
 3. **Parses** route handlers (`routes.js`, `app.js`) for explicit `res.redirect()` and `res.render()` calls
 4. **Builds a directed graph** of pages (nodes) and navigation paths (edges)
+   - Without `--from`, the viewer gives each URL section (`/apply/…`, `/account/…`) its own column. See [viewer.md](viewer.md#static-web-maps-a-column-per-url-section).
 5. **Starts the prototype**, crawls every page with Playwright, and takes screenshots
 6. **Generates a static HTML viewer** with the graph and screenshots embedded
 

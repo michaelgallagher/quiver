@@ -92,17 +92,9 @@ This became visible after the `RemoveTrustedPerson*` chain was added: a five-nod
 
 **Why deferred:** the overlap is a visual annoyance but doesn't break usability — nodes can be dragged apart. The fix is straightforward once prioritised.
 
-### Virtual subgraph-owner inference for web static maps
+### ~~Virtual subgraph-owner inference for web static maps~~
 
-`src/infer-subgraph-owners.js` is shipped and wired into `generateNative` (iOS + Android). It is intentionally **not** wired into `generate` (web static mode) yet.
-
-**Why not web static:** Testing on the breast screening prototype in `--mode static` showed the heuristic produces ~80 orphan columns because form-gated pages are unreachable from static link analysis (no BFS crawl). The virtual owners themselves are correct, but the orphan explosion makes the map unusable. The guard needs a coverage threshold — e.g. "virtual owners' subtrees must cover ≥50% of all nodes" — before enabling for web.
-
-**What to do when promoted:**
-1. Add coverage guard to `inferVirtualSubgraphOwners`: compute `coveredCount = sum(1 + descendantCount(c) for c in candidates)`; skip if `coveredCount / graph.nodes.length < 0.5`.
-2. Add call in the `generate` function in `src/index.js` (same placement as `generateNative`).
-3. Verify on breast screening `--mode static`: either fires correctly or still skips cleanly.
-4. Verify on a simpler web prototype with a clear hub structure.
+Replaced in reliability-and-layout Phase 3.9: static web maps get a column per URL section instead (`src/web-sections.js`), so hub inference isn't wired into web static mode. See [`reliability-and-layout.md`](reliability-and-layout.md).
 
 ### Reingold-Tilford / proper subtree-width-aware tree layout
 

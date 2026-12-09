@@ -612,6 +612,22 @@
           (nodeVisitOrder[a] ?? Infinity) - (nodeVisitOrder[b] ?? Infinity)
           || edgeOrder[u + '\u0000' + a] - edgeOrder[u + '\u0000' + b];
         Object.keys(childrenOf).forEach(u => childrenOf[u].sort(siblingOrder(u)));
+        // A page with no parent one row below its column's start (a section
+        // page the start doesn't link to, plan Phase 3.9) hangs under the
+        // start too, after its linked children, so a long list of them
+        // wraps into a grid instead of one wide row.
+        const adopted = {};
+        Object.keys(layoutNodes).forEach(v => {
+          const o = ownerOf[v];
+          if (v === o || parentOf[v] !== undefined || !layoutNodes[o]) return;
+          if (nodeRank[v] === undefined || nodeRank[o] === undefined || nodeRank[v] !== nodeRank[o] + 1) return;
+          (adopted[o] = adopted[o] || []).push(v);
+        });
+        Object.keys(adopted).forEach(o => {
+          adopted[o].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+          adopted[o].forEach(v => { parentOf[v] = o; });
+          childrenOf[o] = (childrenOf[o] || []).concat(adopted[o]);
+        });
 
         // A contour maps display row -> [left, right], relative to the
         // subtree's anchor (the x centre of its root).
