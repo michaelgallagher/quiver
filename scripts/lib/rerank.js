@@ -17,7 +17,7 @@
  * (rowsFollowForwardLinks); they're marked re-ranked only when a row moved.
  */
 const { assignSubgraphLayout, rowsFollowForwardLinks } = require("../../src/layout-ranks");
-const { assignSectionColumns } = require("../../src/web-sections");
+const { assignSectionColumns, assignStartColumns } = require("../../src/web-sections");
 
 function canRerank(graph) {
   return (
@@ -51,7 +51,9 @@ function rerankGraph(graph) {
     // Static web maps saved before section columns (plan Phase 3.9) get them
     // here, the same way the viewer build adds them.
     const sectioned = assignSectionColumns(graph);
-    return { graph: sectioned.graph, reranked: sectioned.applied };
+    if (sectioned.applied) return { graph: sectioned.graph, reranked: true };
+    const started = assignStartColumns(graph);
+    return { graph: started.graph, reranked: started.applied };
   }
   const nodes = graph.nodes.map((n) => ({ ...n }));
   const edges = graph.edges.map((e) => ({ ...e }));

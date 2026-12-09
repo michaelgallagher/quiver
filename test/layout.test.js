@@ -180,6 +180,14 @@ const SPECIFIC = {
       assert.ok(pos["/settings"].y > pos["/account"].y);
     },
   },
+  "two-starts": {
+    "each start page heads its own column": ({ graph, pos }) => {
+      const n = Object.fromEntries(graph.nodes.map((x) => [x.id, x]));
+      assert.equal(n["/shared"].subgraphOwner, "/a");
+      assert.ok(pos["/b"].x > pos["/a/one"].x + pos["/a/one"].w, "the /b column overlaps the /a column");
+      assert.equal(pos["/a"].y, pos["/b"].y);
+    },
+  },
   "scenario-visits": {
     "screens on the same row follow visit order": ({ pos }) => {
       assert.ok(cx(pos["/clinics"]) < cx(pos["/reports"]));

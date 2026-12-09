@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { dropDanglingEdges } = require("./drop-dangling-edges");
-const { assignSectionColumns } = require("./web-sections");
+const { assignSectionColumns, assignStartColumns } = require("./web-sections");
 
 // Stamped onto meta.json so the upgrade command can decide whether a map
 // needs migration or just a straight rebake. Bump on breaking shape changes
@@ -30,6 +30,8 @@ async function buildViewer(
   // Web maps with no start or tab structure get a column per URL section
   // (plan Phase 3.9). Maps that already have structure are left alone.
   ({ graph } = assignSectionColumns(graph));
+  // Web maps built from several --from start pages get a column per start.
+  ({ graph } = assignStartColumns(graph));
 
   // Read saved positions and hidden nodes if they exist (regeneration merge).
   // Both are persisted to disk by the server (PUT /api/maps/:name/{positions,hidden}).

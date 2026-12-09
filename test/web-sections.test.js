@@ -146,3 +146,27 @@ test("many section columns wrap into bands, in order, without overlapping", () =
   const h = Math.max(...boxes.map((b) => b.y + b.h)) - Math.min(...boxes.map((b) => b.y));
   assert.ok(w / h < 3, `map is ${(w / h).toFixed(1)} times as wide as it is tall`);
 });
+
+test("section rows follow links the layout draws as journey links", () => {
+  // /help/old isn't reached from the start, so it hangs under it a row down,
+  // but it links on to /help/faq, which the start reaches directly.
+  const { graph } = assignSectionColumns(graphFrom(["/help/index>/help/faq", "/help/old>/help/faq"]));
+  const n = byId(graph);
+  assert.equal(n["/help/old"].layoutRank, 1);
+  assert.ok(n["/help/faq"].layoutRank > n["/help/old"].layoutRank);
+});
+
+test("web maps with several --from start pages get a column per start", () => {
+  const { assignStartColumns } = require("../src/web-sections");
+  const g = graphFrom(["/a>/a/one", "/b>/b/one", "/b>/shared", "/a/one>/shared"]);
+  Object.assign(byId(g)["/a"], { isStartNode: true, startOrder: 0 });
+  Object.assign(byId(g)["/b"], { isStartNode: true, startOrder: 1 });
+  const { graph, applied } = assignStartColumns(g);
+  assert.equal(applied, true);
+  const n = byId(graph);
+  assert.equal(n["/a/one"].subgraphOwner, "/a");
+  assert.equal(n["/b/one"].subgraphOwner, "/b");
+  assert.equal(n["/shared"].subgraphOwner, "/b");
+  // Maps with rows, a single structure-less map, or native screens are left alone.
+  assert.equal(assignStartColumns(graphFrom(["/a/b>/a/c"])).applied, false);
+});

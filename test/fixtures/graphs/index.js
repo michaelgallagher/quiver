@@ -12,7 +12,7 @@
 const { assignSubgraphLayout, rowsFollowForwardLinks } = require("../../../src/layout-ranks");
 const { inferVirtualSubgraphOwners } = require("../../../src/infer-subgraph-owners");
 const { dropDanglingEdges } = require("../../../src/drop-dangling-edges");
-const { assignSectionColumns } = require("../../../src/web-sections");
+const { assignSectionColumns, assignStartColumns } = require("../../../src/web-sections");
 
 function edge(spec, extra = {}) {
   const [pair, type = "link"] = spec.split(":");
@@ -206,6 +206,30 @@ function revisitedRow() {
   return { nodes, edges };
 }
 
+// 13. A hub with many children, one of which links down to a page another
+//     child leads to. Wrapped into the leaf grid, that link would point up.
+function gridLink() {
+  const kids = ["A", "B", "C", "D", "E", "F", "G", "H"];
+  const edges = [...kids.map((k) => edge(`Home>${k}`)), edge("Home>X"), edge("X>Y"), edge("D>Y")];
+  const graph = { nodes: nodesFor(edges), edges };
+  assignSubgraphLayout({ nodes: graph.nodes, edges: graph.edges, primaryStarts: [{ id: "Home", order: 0 }], lateralEdgePairs: new Set() });
+  return graph;
+}
+
+// 14. A web map built from two --from start pages, with a page both reach in
+//     two steps: it goes in the first start's column, and the link to it
+//     from the second column is a link between columns. Run through
+//     assignStartColumns, as buildViewer does.
+function twoStarts() {
+  const edges = ["/a>/a/one", "/a/one>/shared", "/b>/b/one", "/b/one>/shared", "/b/one>/b/two"].map((s) => edge(s));
+  const nodes = nodesFor(edges, [], "page");
+  nodes.find((n) => n.id === "/a").isStartNode = true;
+  nodes.find((n) => n.id === "/a").startOrder = 0;
+  nodes.find((n) => n.id === "/b").isStartNode = true;
+  nodes.find((n) => n.id === "/b").startOrder = 1;
+  return assignStartColumns({ nodes, edges }).graph;
+}
+
 const FIXTURES = {
   "tab-app": { build: tabApp },
   "sheet-flow": { build: sheetFlow },
@@ -219,6 +243,8 @@ const FIXTURES = {
   "scenario-visits": { build: scenarioVisits },
   "long-list": { build: longList },
   "revisited-row": { build: revisitedRow, options: { hasScreenshots: true, viewport: { width: 375, height: 812 } } },
+  "grid-link": { build: gridLink },
+  "two-starts": { build: twoStarts },
 };
 
 module.exports = { FIXTURES };

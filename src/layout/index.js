@@ -685,6 +685,14 @@
               && i < edgeOrder[current + '\u0000' + v]);
           if (better) parentOf[v] = u;
         });
+        const linksDown = {};
+        graph.edges.forEach(e => {
+          if (e.type === 'nav' || e.isGlobalNav) return;
+          const u = e.source, v = e.target;
+          if (!layoutNodes[u] || !layoutNodes[v] || u === v) return;
+          if (ownerOf[u] !== ownerOf[v] || nodeRank[u] === undefined || nodeRank[v] === undefined) return;
+          if (nodeRank[v] > nodeRank[u]) linksDown[u] = true;
+        });
         const childrenOf = {};
         Object.keys(parentOf).forEach(v => {
           const u = parentOf[v];
@@ -750,7 +758,10 @@
         const contourOf = (id) => {
           const w = layoutNodes[id].width;
           const kids = childrenOf[id] || [];
-          const leaves = kids.filter(k => !(childrenOf[k] || []).length);
+          // A leaf has nothing below it in the tree and no link down to
+          // another card in its column: wrapped into a grid further down,
+          // such a link would point up.
+          const leaves = kids.filter(k => !(childrenOf[k] || []).length && !linksDown[k]);
           const wrap = leaves.length > WRAP_LEAVES_OVER;
           // Items packed left to right: each non-leaf child's subtree and, when
           // wrapping, one grid holding all the leaves, at the first leaf's place.

@@ -454,6 +454,31 @@ No other saved map has a forward link pointing up or running flat except tab sib
 
 Tests: the revisited-row fixture now runs `rowsFollowForwardLinks` as its builder step. Its "forward links point down" known gap is cleared. Its row check now covers every row instead of the old three-card row, and a new check puts each step below the step that links to it. Four new tests in `test/layout-ranks.test.js` cover moving pages down, siblings keeping their row, back links and rows only moving down, and a split sibling pair. No layout fixture has a known gap now. 9 known gaps remain in the suite, all in parser, flow and normaliser tests.
 
+**Upward links inside columns (2026-12-09).** The local real maps had forward links drawn flat or pointing up inside a column for three reasons. Each now has a fix:
+
+- *Section maps: rows and link direction disagreed.* Each section was ranked on its own, with the builder's own idea of which links are back links, and unlinked pages were ranked apart from the start's pages. `assignSectionColumns` now finishes with `rowsFollowForwardLinks`, the step scenario maps use.
+- *The leaf grid.* A child counted as a leaf when nothing hung under it in the tree, even if it linked down to another card in its column. Wrapped further down, that link pointed up. A child with a link down in its column is no longer a leaf, so it stays out of the grid.
+- *Web maps with several `--from` pages and no builder rows.* Dagre laid out each start's pages separately, side by side, so a link into a page placed in another start's area ran flat without counting as a link between columns. These maps now get builder columns (`assignStartColumns`): one per start, assigned as on native maps.
+
+| Map (local, re-ranked) | Upward or flat | Through cards | Crossings | Area |
+|---|---|---|---|---|
+| Web, 326 pages | 84 → 57 | 14 → 1 | 3518 → 3842 | 73.5M → 101.4M |
+| Web, 246 pages | 47 → 18 | 14 → 0 | 753 → 610 | 58.6M → 75.4M |
+| Android, 73 screens | 4 → 1 | 2 → 0 | 67 → 62 | 20.4M → 24.1M |
+| Web, 64 pages, 3 `--from` starts | 2 → 2 | 2 → 0 | 24 → 21 | 13.2M → 14.1M |
+
+On the two static web maps, the links shown by default (inside sections) now point up 5 and 0 times, down from 21 and 36, and run through a card 2 and 0 times, down from 13 and 14. Both maps come out close to 16:10. The cost is area, and more visible crossings (140 → 220 and 244 → 291), because rows now follow the links, which makes columns deeper, and pages with a link down no longer wrap into grids. On the 326-page map the row change accounts for most of the area. On the 246-page map it's the leaf rule. Without the leaf rule, 17 links there still point up. The Android map's area rises because one hub's children no longer wrap.
+
+*Exceptions to "no upward links".* After these fixes, every forward link on the local maps that's drawn flat or pointing up is one of these:
+
+- *Tab siblings on scenario and recorded maps.* Pages that link to each other and share a row are side by side on purpose: 2 to 18 per map. These are the whole "upward" count on every breast-screening map.
+- *Links between columns.* A link into another column's page can't always point down. The column's rows are measured from its own start, so the other column's page may sit higher. These links are hidden until a page they touch is pointed at: 2 to 55 per map, the most on the 326-page web map, which has 27 columns. On the iOS demo, 6 more are links from a hub down to a later start, which sits on the top row like every start.
+- *android-test*, an old map built before maps recorded start screens. It has rows but no start or columns, and 3 of its links point up inside them. Rebuilding it would give it builder rows.
+
+The layout report still counts the first two, so its "upward" column isn't 0 on those maps. The target for links inside a column, which are the ones drawn by default, is met on every map except android-test.
+
+Tests: two new layout fixtures run every universal check. grid-link is a hub with eight children, one of which links down to a page another child leads to. two-starts is a web map with two `--from` pages and a page both reach. The grid-link checks fail without the leaf rule. There are two new section tests: rows follow links from unlinked pages, and `assignStartColumns` makes a column per start and leaves other maps alone.
+
 ## Phase 4: find and explain missing screens
 
 1. **A capture status on every node, on every platform.** `captureStatus` is one of `captured`, `failed` or `unreachable`. Add a `captureReason` such as `http-404`, `redirect`, `timeout`, `post-only`, `needs-session-data`, `launch-failed` or `no-route`. Web static and scenario modes set these from what the crawler saw.

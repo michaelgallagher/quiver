@@ -74,7 +74,7 @@ Cards with full screenshots get wider gaps (32px between cards, 70px between row
 
 When the tool detects subgraph owners (e.g. Android bottom-nav tabs, iOS `TabView` tabs, hub-shaped graphs, or web jump-off subgraphs propagated from a native handoff), the layout is **column-packed**: each detected tab/section gets its own column, ranks flow top-to-bottom within each column, and columns sit left-to-right in `startOrder`. This keeps each tab's content visually grouped. The rows and columns are exactly the ones the map builders assigned: a screen's row is the longest path to it from its column's start, so a shortcut doesn't pull a deep step up.
 
-Within a column, screens are laid out as a tree. Each screen hangs under one parent on the row above it. The first child continues straight down, so a linear flow is a straight line, and later children branch to the right in source order. Other links into a screen are still drawn. When a screen has more than six children that lead nowhere further (leaf screens), they wrap into a grid beneath it, about as many columns as rows, instead of one long row.
+Within a column, screens are laid out as a tree. Each screen hangs under one parent on the row above it. The first child continues straight down, so a linear flow is a straight line, and later children branch to the right in source order. Other links into a screen are still drawn. When a screen has more than six children that lead nowhere further (leaf screens), they wrap into a grid beneath it, about as many columns as rows, instead of one long row. A child that links down to another screen in its column isn't a leaf, even if nothing hangs under it in the tree: wrapped further down, its link would point up.
 
 Screens no start screen reaches (dead code, or a screen the parser can't find a route to) don't become start columns. They go on a shelf after the columns, in a dashed box labelled **Not reachable from a start screen**, laid out the same way. Their details panel and screen-reader label say so too. Links from the shelf into the map are cross-column links, so they're hidden until you point at one of the screens.
 
@@ -101,7 +101,9 @@ A future improvement (Part B in [roadmap.md](plans/roadmap.md#workstream-2--tree
 
 ### Without ranks — pure Dagre
 
-For very simple prototypes where no rank metadata is present, Dagre handles the layout end-to-end based on graph structure. When such a map has several start pages (for example, `--from` with more than one page), each start's pages are laid out separately and placed side by side.
+For very simple prototypes where no rank metadata is present, Dagre handles the layout end-to-end based on graph structure.
+
+A web map built from several `--from` start pages gets builder columns when the viewer is built (`assignStartColumns` in [`src/web-sections.js`](../src/web-sections.js)): one column per start page, in `--from` order, with each page in the column of the nearest start, as on native maps. A page two starts reach equally goes to the earlier one, and the link from the other column is a link between columns.
 
 ### Search, filters and hiding keep the layout fixed
 

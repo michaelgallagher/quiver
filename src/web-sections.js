@@ -32,7 +32,7 @@
  * on each section's start. Links between sections are drawn as cross-column
  * links, so the viewer hides them until a page is pointed at.
  */
-const { assignSubgraphLayout } = require("./layout-ranks");
+const { assignSubgraphLayout, rowsFollowForwardLinks } = require("./layout-ranks");
 
 function pathSegments(node) {
   const p = String(node.urlPath || node.id || "").split(/[?#]/)[0];
@@ -172,6 +172,11 @@ function assignSectionColumns(graph) {
     start.startOrder = order;
   });
 
+  // Each section was ranked on its own, with its own idea of which links are
+  // back links, and unlinked pages were ranked apart from the start's. Move
+  // pages down so every link the layout draws as a journey link points down.
+  rowsFollowForwardLinks(nodes, edges);
+
   return {
     graph: { ...graph, nodes },
     applied: true,
@@ -179,4 +184,35 @@ function assignSectionColumns(graph) {
   };
 }
 
-module.exports = { assignSectionColumns, needsSectionColumns, sectionKeys };
+/**
+ * Start columns for web maps built from --from start pages, with no rows,
+ * columns, visit order or tabs: one column per start page, in startOrder,
+ * assigned the way native maps are (assignSubgraphLayout: each page goes to
+ * the nearest start, rows are the longest path from it). Links between the
+ * starts' columns are then cross-column links, hidden by default, instead of
+ * links that run flat between separately laid-out areas.
+ *
+ * Returns { graph, applied }, a copy of the graph when applied.
+ */
+function assignStartColumns(graph) {
+  const nodes = graph.nodes || [];
+  const has = (k) => nodes.some((n) => n[k] !== undefined && n[k] !== null);
+  if (!nodes.some((n) => n.isStartNode)) return { graph, applied: false };
+  if (has("subgraphOwner") || has("layoutRank") || has("visitOrder")) return { graph, applied: false };
+  if ((graph.edges || []).some((e) => e.type === "tab")) return { graph, applied: false };
+  if (!nodes.every((n) => pathSegments(n) !== null)) return { graph, applied: false };
+  const copy = nodes.map((n) => ({ ...n }));
+  const primaryStarts = copy
+    .filter((n) => n.isStartNode)
+    .sort((a, b) => (a.startOrder ?? Infinity) - (b.startOrder ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((n, i) => ({ id: n.id, order: i }));
+  for (const n of copy) {
+    delete n.isStartNode;
+    delete n.startOrder;
+  }
+  assignSubgraphLayout({ nodes: copy, edges: graph.edges, primaryStarts, lateralEdgePairs: new Set() });
+  rowsFollowForwardLinks(copy, graph.edges);
+  return { graph: { ...graph, nodes: copy }, applied: true };
+}
+
+module.exports = { assignSectionColumns, assignStartColumns, needsSectionColumns, sectionKeys };
