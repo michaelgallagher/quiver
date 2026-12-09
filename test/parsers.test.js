@@ -102,6 +102,11 @@ test("kotlin: a parameterised route reached by an interpolated navigate() is a n
   assert.ok([...ids(g)].some((id) => id.startsWith("messages/")));
 });
 
-test("web: POST-only route handlers don't become page nodes", { todo: "/pages/apply/eligible-answer becomes a page node between the form and its redirects" }, () => {
-  assert.ok(!ids(webGraph("web-prototype")).has("/pages/apply/eligible-answer"));
+test("web: POST-only route handlers don't become page nodes", () => {
+  const g = webGraph("web-prototype");
+  assert.ok(!ids(g).has("/pages/apply/eligible-answer"));
+  // The form goes straight on to where the handler sends it.
+  const fromForm = g.edges.filter((e) => e.source === "/pages/apply/eligible" && e.via === "/pages/apply/eligible-answer");
+  assert.ok(fromForm.length > 0, "the form's edge is rerouted through the handler");
+  for (const e of fromForm) assert.ok(ids(g).has(e.target), e.target);
 });

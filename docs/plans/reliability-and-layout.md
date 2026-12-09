@@ -175,7 +175,7 @@ The maintainer regenerates maps for the local prototypes into a gitignored outpu
   - standard `NavigationLink("Title") { … }` and `NavigationLink(destination:)` forms aren't parsed;
   - Kotlin `composable(Routes.x)` with a positional route isn't parsed, though the docs say it is;
   - a parameterised Kotlin route reached through an interpolated `navigate()` is dropped;
-  - web POST-only handlers become phantom page nodes.
+  - web POST-only handlers become phantom page nodes (fixed in 4.3).
 - **URLs:**
   - `crawler.canonicalizePath` and `graph-builder.normalizeUrlPath` disagree on random-looking id segments and query values;
   - both treat a leading `//` as a host.
@@ -514,7 +514,7 @@ Fixed on the way: scenario runs wrote `graph-data.json` again after building the
 
 Tests: two more in `test/capture-status.test.js`, for the counts and order of reasons, and for `buildViewer` returning coverage and keeping the statuses in `graph-data.json`. The header, list and panel were checked in a browser on the 91-screen iOS map: "75 of 91 captured, 16 not", one NO ROUTE group of 16, no page errors.
 
-**4.3 The web gap (2026-12-09, fix in place, fresh crawl not yet run).** On the 246-page static web map, 54 pages have no screenshot. Grouped by section from the saved map: 22 under one regional section, 15 under an admin support section, 10 under a vaccines section, 4 in an application flow, 2 in recording and 1 in setup. The prototype's routes explain the biggest group. It gates the regional section behind a user with regions and the support section behind an admin user, and sends anyone else to its sign-in page. The default session is an organisation user, so the crawl was redirected on all 37 of those pages. Before 4.1 that showed only as a console warning.
+**4.3 The web gap (2026-12-09).** On the 246-page static web map, 54 pages have no screenshot. Grouped by section from the saved map: 22 under one regional section, 15 under an admin support section, 10 under a vaccines section, 4 in an application flow, 2 in recording and 1 in setup. The prototype's routes explain the biggest group. It gates the regional section behind a user with regions and the support section behind an admin user, and sends anyone else to its sign-in page. The default session is an organisation user, so the crawl was redirected on all 37 of those pages. Before 4.1 that showed only as a console warning.
 
 The fix is general:
 
@@ -523,7 +523,22 @@ The fix is general:
 
 Tests: `test/session-data.test.js` (4 tests) covers prefix matching, sign-in paths, reading the config, and a real crawl of a tiny fake prototype that gates one section. That section comes out `needs-sign-in` without `sessionData` and captured with it.
 
-Still to do: a fresh crawl of the large static web prototype, with `sessionData` for its two gated sections, to measure the change and group what's left by the new reasons. Pages with ids in their routes are likely to show up next as `http-404`, because the static map names them after their template files, not their routes. The 10 vaccines pages need a look once their reasons are recorded.
+*The fresh crawl.* The prototype has changed since the saved map, so the before and after are two crawls of it as it is now. Both crawls use `sessionData` for the regional section. The admin support section has since been removed from the prototype. The first crawl had 327 pages: 231 captured, 96 not (42 `http-404`, 37 `redirect`, 12 `http-500`, 3 `needs-sign-in`, 2 `timeout`). The regional section was fully reachable, with 18 pages captured, up from 0.
+
+*The biggest group was 404s, and almost all of them were form handlers.* Of the 42, 30 were `router.post` handlers such as `answer-*`, `save-*` and `confirmed`, which the map showed as pages. A GET there answers 404. This was the known gap "POST-only route handlers become page nodes". It was much bigger on this prototype because of four problems in `src/route-parser.js`:
+
+- It read only `app/routes.js` and `app.js`. This prototype, like many, keeps its handlers in `app/routes/*.js`, so none were seen. It now reads every `.js` file under `app/routes/`.
+- It ended a handler at the first line that was just `})`, which cut bodies short at nested callbacks such as `.find(function () { … })`. It now matches braces, skipping strings and comments.
+- It missed the common `redirectPath = "/next"` … `res.redirect(redirectPath)` style. It now follows a redirect through a variable assigned in the handler.
+- It dropped GET handlers that had no literal redirect or render, so pages served only by a route looked like they didn't exist. All handlers are now kept. Redirect targets lose their query string (`?showErrors=yes` is the same page), and a render of `x/index` is the address `/x`.
+
+With the handlers visible, `buildGraph` skips POST-only handlers: a POST handler with no template and no GET route at its path. Links into one (form submits) go straight on to where the handler redirects or renders, recording the handler in `via`, and the handler's own path is no longer a node. Handlers that lead only to other handlers are followed through.
+
+*After.* 305 pages: 232 captured, 73 not (37 `redirect`, 14 `http-404`, 14 `http-500`, 6 `needs-sign-in`, 2 `timeout`). The 34 pages removed were all POST handlers (30 that answered 404 and 4 that redirected). No captured page was lost. The 12 pages added are real routes, mostly actions such as sign-out and the setup presets that redirect, plus two old route files whose templates are gone and answer 500. There are now 537 links, up from 430, because forms link to their real destinations.
+
+*What's left.* The biggest group is now 37 `redirect`, which are pages that need something chosen earlier. These include user-management pages that need a selected user (14), vaccine and batch pages that need a selected vaccine (11), and application pages that need earlier answers (4). `sessionData` can set these per prefix, but they're specific to each prototype. A general fix would need scenario-style setup per page, so it isn't part of this step. The 14 404s are links to pages that don't exist in the prototype, and routes that need an id. The 500s are pages that error without seed data, and two stale route files.
+
+Tests: the known-gap test for POST-only handlers is now a real test, and the web fixture's golden file changes as expected (the form links straight to its two destinations). `test/route-parser.test.js` (4 tests) covers route files in subfolders, nested callbacks, redirects through a variable, query strings, index renders, and keeping GET handlers.
 
 ## Phase 5: faster native capture
 

@@ -549,14 +549,62 @@ function buildGraph(
     });
   }
 
-  for (const edge of edges) {
+  const routedEdges = skipPostOnlyHandlers(edges, templateData, explicitRoutes, explicitPostHandlers);
+
+  for (const edge of routedEdges) {
     ensureNode(nodeMap, nodes, edge.source);
     ensureNode(nodeMap, nodes, edge.target);
   }
 
-  const uniqueEdges = deduplicateEdges(edges);
+  const uniqueEdges = deduplicateEdges(routedEdges);
 
   return { nodes, edges: uniqueEdges };
+}
+
+/**
+ * A POST handler with no page of its own (no template and no GET route at
+ * that path) isn't a screen: a GET there answers 404. Links into it (form
+ * submits) go straight on to wherever the handler redirects or renders, and
+ * the handler's own path never becomes a node (plan Phase 4.3). Each
+ * rerouted edge keeps its type and label and records the handler in `via`.
+ * Handlers that lead only to other such handlers are followed through.
+ */
+function skipPostOnlyHandlers(edges, templateData, explicitRoutes, explicitPostHandlers) {
+  const pagePaths = new Set();
+  for (const tpl of templateData) pagePaths.add(normalizeUrlPath(tpl.urlPath));
+  for (const route of explicitRoutes) {
+    if (route.method === "GET" && !route.isCatchAll) pagePaths.add(normalizeUrlPath(route.path));
+  }
+
+  const destinations = new Map();
+  for (const [handlerPath, route] of explicitPostHandlers) {
+    if (pagePaths.has(handlerPath)) continue;
+    const targets = [...route.redirects, ...route.renders]
+      .filter((t) => t !== "SAME_PATH_AS_GET")
+      .map((t) => normalizeUrlPath(t))
+      .filter((t) => isProbablyAppRoute(t) && t !== handlerPath);
+    if (targets.length > 0) destinations.set(handlerPath, [...new Set(targets)]);
+  }
+  if (destinations.size === 0) return edges;
+
+  // Where a path ends up once POST-only handlers are skipped.
+  function resolve(target, seen = new Set()) {
+    if (!destinations.has(target)) return [target];
+    if (seen.has(target)) return [];
+    seen.add(target);
+    return destinations.get(target).flatMap((t) => resolve(t, seen));
+  }
+
+  const out = [];
+  for (const edge of edges) {
+    if (destinations.has(edge.source)) continue; // the handler's own edges
+    if (!destinations.has(edge.target)) { out.push(edge); continue; }
+    for (const target of new Set(resolve(edge.target))) {
+      if (target === edge.source && edge.type !== "conditional") continue;
+      out.push({ ...edge, target, via: edge.target });
+    }
+  }
+  return out;
 }
 
 /**

@@ -4,7 +4,7 @@
 
 1. **Scans** `app/views/` for all `.html` template files
 2. **Parses** each template for `href` links, `<form action>` attributes, JS redirects, and `{% if %}` conditional blocks
-3. **Parses** route handlers (`routes.js`, `app.js`) for explicit `res.redirect()` and `res.render()` calls
+3. **Parses** route handlers (`app/routes.js`, every file under `app/routes/`, and `app.js`) for `res.redirect()` and `res.render()` calls, including redirects through a variable. A form that posts to a handler with no page of its own links straight to where the handler sends it, so the handler isn't shown as a page
 4. **Builds a directed graph** of pages (nodes) and navigation paths (edges)
    - Without `--from`, the viewer gives each URL section (`/apply/…`, `/account/…`) its own column. See [viewer.md](viewer.md#static-web-maps-a-column-per-url-section).
 5. **Starts the prototype**, crawls every page with Playwright, and takes screenshots

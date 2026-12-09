@@ -17,10 +17,6 @@
       "type": "form"
     },
     {
-      "id": "/pages/apply/eligible-answer",
-      "type": "page"
-    },
-    {
       "id": "/pages/apply/name",
       "type": "form"
     },
@@ -50,9 +46,8 @@
     "/pages/apply/check-answers -> /pages/apply/confirmation [form]",
     "/pages/apply/check-answers -> /pages/apply/name [link]",
     "/pages/apply/confirmation -> /pages/home [link]",
-    "/pages/apply/eligible -> /pages/apply/eligible-answer [form]",
-    "/pages/apply/eligible-answer -> /pages/apply/check-answers [redirect]",
-    "/pages/apply/eligible-answer -> /pages/apply/not-eligible [redirect]",
+    "/pages/apply/eligible -> /pages/apply/check-answers [form]",
+    "/pages/apply/eligible -> /pages/apply/not-eligible [form]",
     "/pages/apply/name -> /pages/apply/eligible [redirect]",
     "/pages/home -> /pages/apply/name [link]",
     "/pages/home -> /pages/messages [link]",
