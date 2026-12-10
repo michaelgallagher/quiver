@@ -963,6 +963,8 @@ module.exports = {
   chooseDevice,
   parseAdbDevices,
   pickEmulatorPort,
+  listAllDevices,
+  bootEmulator,
   getGradlewName,
   findApk,
   adb,

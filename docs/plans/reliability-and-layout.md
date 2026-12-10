@@ -814,7 +814,7 @@ Two things this showed:
 - The blocking `execSync("sleep 2")`, which doesn't exist on Windows, is now an in-process wait (`Atomics.wait`). The emulator binary is looked for as `emulator.exe` on Windows.
 - Device choice is a pure function, `chooseDevice`. It now reports an `ANDROID_SERIAL` device that's attached but unauthorised (with a pointer to the USB debugging prompt) or offline, lists states when the serial isn't found, and with several ready devices and no `ANDROID_SERIAL` says which one it picked.
 
-Tests: `test/android-devices.test.js` (3 tests) covers reading `adb devices` output, device choice and port choice. Not run on a device: with no device attached, choosing one boots an emulator.
+Tests: `test/android-devices.test.js` (3 tests) covers reading `adb devices` output, device choice and port choice. Checked the same day on the Android Emulator: with one emulator already running as `emulator-5554`, `bootEmulator` (exported, with `listAllDevices`, for this kind of check) booted a second AVD as `emulator-5556` in 6 s and returned that serial; `adb -s emulator-5556` confirmed the AVD and `sys.boot_completed=1`. With both attached, the old command `adb shell getprop sys.boot_completed` fails with "more than one device/emulator". `chooseDevice` picked `emulator-5554` with the note naming both, and `ANDROID_SERIAL=emulator-5556` picked the new one. The second emulator was shut down afterwards.
 
 ## Decisions to confirm with the maintainer
 
