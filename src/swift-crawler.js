@@ -4,6 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const { generateXCUITest, sanitizeFilename } = require("./xctest-generator");
 const { prepareBuildCopy } = require("./build-copy");
+const { findDeveloperDir, findXcodeProject } = require("./ios-host");
 
 // ---------------------------------------------------------------------------
 // Main entry point
@@ -170,55 +171,6 @@ async function crawlAndScreenshotIos(graph, options) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Find the Xcode developer directory.
- * Prefers a full Xcode.app install over Command Line Tools.
- */
-function findDeveloperDir() {
-  const xcodePath = "/Applications/Xcode.app/Contents/Developer";
-  if (fs.existsSync(xcodePath)) return xcodePath;
-
-  try {
-    const selected = execSync("xcode-select -p", {
-      encoding: "utf-8",
-    }).trim();
-    if (selected && fs.existsSync(selected)) return selected;
-  } catch {
-    // ignore
-  }
-
-  throw new Error(
-    "Xcode not found. Install Xcode from the Mac App Store and try again.",
-  );
-}
-
-/**
- * Locate the .xcworkspace or .xcodeproj in the project root.
- * Prefers .xcworkspace (used by CocoaPods / Swift Package Manager).
- */
-function findXcodeProject(prototypePath) {
-  const workspaces = globSync("*.xcworkspace", {
-    cwd: prototypePath,
-    absolute: true,
-  }).filter((w) => !w.includes(".xcodeproj/"));
-
-  if (workspaces.length > 0) return workspaces[0];
-
-  // Skip .xcodeproj folders with no project file (left-over Xcode user state).
-  const projects = globSync("*.xcodeproj", {
-    cwd: prototypePath,
-    absolute: true,
-  })
-    .sort()
-    .filter((p) => fs.existsSync(path.join(p, "project.pbxproj")) || fs.existsSync(path.join(p, "project.xcproj")));
-
-  if (projects.length > 0) return projects[0];
-
-  throw new Error(
-    `No Xcode project found in ${prototypePath}. Make sure you're pointing at the project root.`,
-  );
-}
 
 /**
  * Run xcodebuild -list to extract the default scheme and UITest target name.

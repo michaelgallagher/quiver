@@ -45,3 +45,22 @@ test("ios nameToLabel turns view names into labels", () => {
   assert.equal(ios.nameToLabel("order_step_two"), "Order Step Two");
   assert.equal(ios.nameToLabel("View"), "View");
 });
+
+test("shared helpers: the marker parser and the modules the recorders and iOS runners use", () => {
+  const { parseMarkerLine, pngDimensions } = require("../src/recorder-common");
+  assert.deepEqual(parseMarkerLine("I/quiver: QUIVER_NAV|home|id=3", "QUIVER_NAV"), { value: "home", rest: "id=3" });
+  assert.deepEqual(parseMarkerLine("QUIVER_NAV|ProfileView", "QUIVER_NAV"), { value: "ProfileView", rest: "" });
+  assert.equal(parseMarkerLine("QUIVER_NAV|null|x", "QUIVER_NAV"), null);
+  assert.equal(parseMarkerLine("nothing here", "QUIVER_NAV"), null);
+  assert.equal(pngDimensions(Buffer.from("not a png, but long enough to read")), null);
+
+  // Each recorder keeps its own shape on top of the shared parser.
+  assert.deepEqual(ios.parseNavLine("QUIVER_NAV|HomeView|cls=x"), { name: "HomeView" });
+  assert.deepEqual(android.parseNavLine("QUIVER_NAV|home|"), { route: "home", args: "" });
+
+  const host = require("../src/ios-host");
+  for (const fn of ["findDeveloperDir", "findXcodeProject", "getScheme", "findOrBootSimulator", "findBuiltApp", "extractBundleId", "formatBuildError", "run"]) {
+    assert.equal(typeof host[fn], "function", fn);
+  }
+  assert.match(host.formatBuildError("noise\nA.swift:3:1: error: expected '}'\n  }\n  ^\n\nmore"), /^A\.swift:3:1: error: expected '\}'\n  \}\n  \^$/);
+});

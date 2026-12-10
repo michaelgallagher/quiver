@@ -1,7 +1,6 @@
 const { spawn, spawnSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
-const readline = require("readline");
 
 const {
   findAppModule,
@@ -19,9 +18,9 @@ const {
   buildCopyFor,
 } = require("./kotlin-crawler");
 const { canonicalizeRoute } = require("./kotlin-parser");
+const { writeFlowFile, pngDimensions, awaitFinish, sleep, parseMarkerLine } = require("./recorder-common");
 const { sanitizeFilename } = require("./android-test-generator");
 const { assignSubgraphLayout } = require("./layout-ranks");
-const { serializeFlow } = require("./flow-serializer");
 const { buildViewer } = require("./build-viewer");
 const { buildMermaid } = require("./build-mermaid");
 const { buildIndex } = require("./build-index");
@@ -625,14 +624,8 @@ function restoreInjections(injections) {
 
 /** Parse a logcat line into { route, args } if it carries a nav marker. */
 function parseNavLine(line) {
-  const idx = line.indexOf(`${NAV_MARKER}|`);
-  if (idx === -1) return null;
-  const rest = line.slice(idx + NAV_MARKER.length + 1);
-  const sep = rest.indexOf("|");
-  const route = (sep === -1 ? rest : rest.slice(0, sep)).trim();
-  const args = sep === -1 ? "" : rest.slice(sep + 1).trim();
-  if (!route || route === "null") return null;
-  return { route, args };
+  const parsed = parseMarkerLine(line, NAV_MARKER);
+  return parsed && { route: parsed.value, args: parsed.rest };
 }
 
 /**
@@ -725,14 +718,6 @@ function captureScreen(device) {
   return res.stdout;
 }
 
-/** Read width/height from a PNG's IHDR chunk. Returns null if not a PNG. */
-function pngDimensions(buf) {
-  if (!buf || buf.length < 24) return null;
-  // PNG signature + IHDR: width at byte 16, height at byte 20 (big-endian).
-  if (buf.readUInt32BE(0) !== 0x89504e47) return null;
-  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-}
-
 function addEdge(edges, edgeKeys, source, target) {
   if (source === target) return;
   const key = `${source}|${target}|link`;
@@ -753,80 +738,6 @@ function routeToLabel(route) {
         .trim(),
     )
     .join(" › ");
-}
-
-function writeFlowFile(prototypePath, name, firstRoute, mapSteps) {
-  const scenariosDir = path.join(prototypePath, "scenarios");
-  fs.mkdirSync(scenariosDir, { recursive: true });
-
-  const base = name || "recorded";
-  let outputFilename = `${base}.flow`;
-  let flowFilePath = path.join(scenariosDir, outputFilename);
-  if (fs.existsSync(flowFilePath)) {
-    let suffix = 2;
-    while (fs.existsSync(path.join(scenariosDir, `${base}-${suffix}.flow`))) {
-      suffix++;
-    }
-    outputFilename = `${base}-${suffix}.flow`;
-    flowFilePath = path.join(scenariosDir, outputFilename);
-  }
-
-  // Drop consecutive duplicate Snapshots (same noise the web recorder strips).
-  const deduped = mapSteps.filter(
-    (step, i) =>
-      !(
-        step.type === "snapshot" &&
-        i > 0 &&
-        mapSteps[i - 1].type === "snapshot"
-      ),
-  );
-
-  const content = serializeFlow({
-    startUrl: firstRoute || "/",
-    setupSteps: [],
-    mapSteps: deduped,
-  });
-  fs.writeFileSync(flowFilePath, content, "utf-8");
-  return flowFilePath;
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Resolve when the user presses Enter (or Ctrl-C). While waiting, Space invokes
- * onSpace() for an on-demand capture. Uses raw keypress mode in a TTY; falls
- * back to line-based Enter-to-finish when stdin isn't a TTY (no manual capture).
- */
-function awaitFinish(onSpace) {
-  const stdin = process.stdin;
-  if (!stdin.isTTY) {
-    return new Promise((resolve) => {
-      const rl = readline.createInterface({ input: stdin });
-      rl.question("", () => {
-        rl.close();
-        resolve();
-      });
-    });
-  }
-  return new Promise((resolve) => {
-    readline.emitKeypressEvents(stdin);
-    stdin.setRawMode(true);
-    stdin.resume();
-    function onKey(str, key) {
-      if (!key) return;
-      if (key.name === "return" || (key.ctrl && key.name === "c")) {
-        stdin.removeListener("keypress", onKey);
-        stdin.setRawMode(false);
-        stdin.pause();
-        resolve();
-      } else if (key.name === "space") {
-        onSpace();
-      }
-    }
-    stdin.on("keypress", onKey);
-  });
 }
 
 module.exports = {
