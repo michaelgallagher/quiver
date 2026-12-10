@@ -46,7 +46,9 @@ function buildKotlinGraph(parsedScreens) {
   // --- Pass 2: create edges from navigate() calls ---
   for (const screen of parsedScreens) {
     for (const { targetRoute } of screen.navigations) {
-      const canonTarget = canonicalizeRoute(targetRoute);
+      // A registered route is used as it is: a parameterised route that kept
+      // its parameter (see parseKotlinProject) must not be canonicalised again.
+      const canonTarget = screenByRoute.has(targetRoute) ? targetRoute : canonicalizeRoute(targetRoute);
 
       // Create target node if it doesn't exist (navigate to unregistered route)
       if (!nodeMap.has(canonTarget)) {

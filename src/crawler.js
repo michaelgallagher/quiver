@@ -11,6 +11,7 @@ function sessionDataFor(urlPath, sessionData) {
   return best && Object.keys(sessionData[best]).length ? sessionData[best] : null;
 }
 const { chromium } = require("playwright");
+const { looksLikeGeneratedId, collapseLeadingSlashes } = require("./url-segments");
 const { spawn, execFileSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -649,6 +650,7 @@ function canonicalizePath(urlPath) {
   if (!normalized.startsWith("/")) {
     normalized = `/${normalized}`;
   }
+  normalized = collapseLeadingSlashes(normalized);
 
   let parsed;
   try {
@@ -718,9 +720,9 @@ function normalizeTemplateLikeSegments(urlPath) {
         return ":date";
       }
 
-      // Short alphanumeric strings that look like generated IDs.
-      // Mixed alpha+digit (e.g. w48zu3om, bc724e9f) — always an ID
-      if (/^[a-z0-9]{6,12}$/i.test(decoded) && /\d/.test(decoded) && /[a-z]/i.test(decoded)) {
+      // Short alphanumeric strings that look like generated IDs
+      // (w48zu3om, bc724e9f), but not page names like question1.
+      if (looksLikeGeneratedId(decoded)) {
         return ":id";
       }
 

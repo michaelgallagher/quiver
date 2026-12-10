@@ -46,6 +46,16 @@ function serializeStep(step) {
       return `Check ${q(step.selector)}`;
     case "choose":
       return `Choose ${q(step.label)}`;
+    case "submit":
+      return `Submit ${q(step.selector)}`;
+    case "waitForUrl":
+      return `WaitForUrl ${step.url}`;
+    case "waitForSelector":
+      return `WaitForSelector ${q(step.selector)}`;
+    case "wait":
+      return `Wait ${step.ms}`;
+    case "use":
+      return `Use ${step.fragment}`;
     case "visit":
       return `Visit ${step.url}`;
     case "snapshot":

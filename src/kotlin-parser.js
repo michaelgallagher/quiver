@@ -76,8 +76,19 @@ function parseKotlinProject(kotlinFiles, projectPath) {
   const results = [];
   const processedRoutes = new Set();
 
+  // A parameterised route normally becomes its route without the parameter
+  // ("prescriptions/{id}" → "prescriptions"). When another registered route
+  // already has that id ("messages" and "messages/{messageId}"), it keeps its
+  // parameter, so both screens are on the map.
+  const plainRoutes = new Set(navHostEntries.filter((e) => !hasParamSegment(e.route)).map((e) => canonicalizeRoute(e.route)));
+  const keptParamRoutes = [];
+
   for (const entry of navHostEntries) {
-    const canonicalRoute = canonicalizeRoute(entry.route);
+    let canonicalRoute = canonicalizeRoute(entry.route);
+    if (hasParamSegment(entry.route) && plainRoutes.has(canonicalRoute)) {
+      canonicalRoute = entry.route.replace(/\?.*$/, "").replace(/\/+$/, "");
+      keptParamRoutes.push(canonicalRoute);
+    }
     if (processedRoutes.has(canonicalRoute)) continue;
     processedRoutes.add(canonicalRoute);
 
@@ -96,6 +107,18 @@ function parseKotlinProject(kotlinFiles, projectPath) {
       isStartDestination: false,
       navArgs: entry.navArgs || [],
     });
+  }
+
+  // Point navigations with a parameter ("messages/$id", "messages/42") at a
+  // parameterised route that kept its parameter, when the segments match.
+  if (keptParamRoutes.length > 0) {
+    for (const screen of results) {
+      screen.navigations = screen.navigations.map((nav) => {
+        if (!nav.rawTarget || !hasParamSegment(nav.rawTarget)) return nav;
+        const match = keptParamRoutes.find((route) => routeSegmentsMatch(route, nav.rawTarget));
+        return match ? { ...nav, targetRoute: match } : nav;
+      });
+    }
   }
 
   // Mark the NavHost startDestination (first one parsed wins if multiple)
@@ -224,6 +247,21 @@ function findMatchingParen(source, pos) {
  * "familyCarer/caredFor/{personId}" → "familyCarer/caredFor"
  * "prescriptionPharmacyDetail/1" → "prescriptionPharmacyDetail" (hardcoded param value)
  */
+function isParamSegment(seg) {
+  return /^\{[^}]+\}$/.test(seg) || /^\d+$/.test(seg) || seg.includes("{param}");
+}
+
+function hasParamSegment(route) {
+  return String(route || "").replace(/\?.*$/, "").split("/").some(isParamSegment);
+}
+
+/** Same number of path segments, equal except where either is a parameter. */
+function routeSegmentsMatch(pattern, route) {
+  const a = pattern.replace(/\?.*$/, "").replace(/\/+$/, "").split("/");
+  const b = String(route).replace(/\?.*$/, "").replace(/\/+$/, "").split("/");
+  return a.length === b.length && a.every((seg, i) => seg === b[i] || isParamSegment(seg) || isParamSegment(b[i]));
+}
+
 function canonicalizeRoute(route) {
   if (!route) return route;
   // Strip query strings first
@@ -256,56 +294,65 @@ function resolveRouteRef(ref, routeConstants) {
  *          com.x.y.Routes.biometricLogin (fully-qualified), xyzRoute(id) (helper call)
  */
 function resolveNavigateArg(arg, routeConstants, routeHelpers) {
+  const raw = resolveNavigateRaw(arg, routeConstants, routeHelpers);
+  return raw == null ? null : canonicalizeRoute(raw);
+}
+
+/**
+ * The same, before canonicalising: parameter segments are kept, with string
+ * interpolation written as `{param}` ("messages/$id" → "messages/{param}").
+ */
+function resolveNavigateRaw(arg, routeConstants, routeHelpers) {
   if (!arg) return null;
 
   // Fully-qualified Routes reference: com.x.y.Routes.xxx or any.pkg.Routes.xxx
   const fqRouteMatch = arg.match(/(?:\w+\.)+Routes\.(\w+)$/);
   if (fqRouteMatch) {
     const resolved = routeConstants.get(`Routes.${fqRouteMatch[1]}`);
-    return resolved ? canonicalizeRoute(resolved) : fqRouteMatch[1];
+    return resolved ? resolved : fqRouteMatch[1];
   }
 
   // Routes.xxx reference
   const routeRefMatch = arg.match(/^Routes\.(\w+)$/);
   if (routeRefMatch) {
     const resolved = routeConstants.get(`Routes.${routeRefMatch[1]}`);
-    return resolved ? canonicalizeRoute(resolved) : routeRefMatch[1];
+    return resolved ? resolved : routeRefMatch[1];
   }
 
   // Routes.xxxRoute(args) — helper call via Routes object
   const routesHelperMatch = arg.match(/^Routes\.(\w+)\s*\(/);
   if (routesHelperMatch) {
     const helper = routeHelpers && routeHelpers.get(`Routes.${routesHelperMatch[1]}`);
-    return helper ? canonicalizeRoute(helper) : null;
+    return helper ? helper : null;
   }
 
   // BottomNavItem.xxx.route reference
   const bottomNavMatch = arg.match(/^BottomNavItem\.(\w+)\.route$/);
   if (bottomNavMatch) {
     const resolved = routeConstants.get(`BottomNavItem.${bottomNavMatch[1]}.route`);
-    return resolved ? canonicalizeRoute(resolved) : bottomNavMatch[1].toLowerCase();
+    return resolved ? resolved : bottomNavMatch[1].toLowerCase();
   }
 
   // String literal (possibly with interpolation)
   const strMatch = arg.match(/^"([^"]*)"$/);
   if (strMatch) {
     let route = strMatch[1];
-    // Replace Kotlin string interpolation: ${...} → drop segment, then canonicalize
+    // Kotlin string interpolation (${...} or $name) becomes a {param} segment.
     route = route.replace(/\$\{[^}]+\}/g, "{param}").replace(/\$\w+/g, "{param}");
-    return canonicalizeRoute(route);
+    return route;
   }
 
   // Route helper function call: xyzRoute(args) or xyzRoute(id)
   const helperCallMatch = arg.match(/^([a-zA-Z_]\w*)\s*\(/);
   if (helperCallMatch && routeHelpers) {
     const helper = routeHelpers.get(helperCallMatch[1]);
-    return helper ? canonicalizeRoute(helper) : null;
+    return helper ? helper : null;
   }
 
   // Plain single-word identifier — check if it's a known file-level route constant
   if (/^[a-zA-Z_]\w*$/.test(arg)) {
     const fromConst = routeConstants.get(arg);
-    if (fromConst) return canonicalizeRoute(fromConst);
+    if (fromConst) return fromConst;
   }
 
   return null;
@@ -534,9 +581,8 @@ function extractNavHostEntries(content, navHostEntries, routeConstants, filePath
 
       // Extract route = "..." or route = Routes.xxx or BottomNavItem.xxx.route
       let route = null;
-      const routeNamedMatch = compArgs.match(/\broute\s*=\s*(Routes\.\w+|BottomNavItem\.\w+\.route|"[^"]+"|[A-Z][A-Za-z0-9]+)/);
-      if (routeNamedMatch) {
-        const routeArg = routeNamedMatch[1];
+      const routeArg = composableRouteArg(compArgs);
+      if (routeArg) {
         if (routeArg.startsWith('"')) {
           route = routeArg.slice(1, -1);
         } else if (routeArg.startsWith("Routes.")) {
@@ -815,6 +861,19 @@ function extractNavigations(content, filePath, relativePath, routeConstants, rou
  * (they're inside inline lambdas passed to composable(route = "x") { ... }).
  * We attribute them to the parent route's screen.
  */
+/**
+ * The route argument of a composable(...) call, as written: `route = X`, or
+ * the first positional argument (composable("home"), composable(Routes.home)).
+ * X is Routes.name, BottomNavItem.name.route, a string literal or a constant.
+ */
+function composableRouteArg(compArgs) {
+  const ROUTE_ARG = String.raw`(Routes\.\w+|BottomNavItem\.\w+\.route|"[^"]+"|[A-Z][A-Za-z0-9]+)`;
+  const m =
+    compArgs.match(new RegExp(String.raw`\broute\s*=\s*` + ROUTE_ARG)) ||
+    compArgs.match(new RegExp(String.raw`^\s*` + ROUTE_ARG + String.raw`\s*(?:,|$)`));
+  return m ? m[1] : null;
+}
+
 function extractNavHostNavigations(content, filePath, relativePath, routeConstants, routeHelpers, navHostEntries, screensByRoute) {
   // Only process files that contain a NavHost
   if (!content.includes("NavHost")) return;
@@ -831,9 +890,8 @@ function extractNavHostNavigations(content, filePath, relativePath, routeConstan
 
     // Extract route (mirrors extractNavHostEntries logic)
     let route = null;
-    const routeNamedMatch = compArgs.match(/\broute\s*=\s*(Routes\.\w+|BottomNavItem\.\w+\.route|"[^"]+"|[A-Z][A-Za-z0-9]+)/);
-    if (routeNamedMatch) {
-      const routeArg = routeNamedMatch[1];
+    const routeArg = composableRouteArg(compArgs);
+    if (routeArg) {
       if (routeArg.startsWith('"')) {
         route = canonicalizeRoute(routeArg.slice(1, -1));
       } else if (routeArg.startsWith("Routes.")) {
@@ -883,7 +941,7 @@ function extractNavHostNavigations(content, filePath, relativePath, routeConstan
     const screen = screensByRoute.get(key);
     // Deduplicate against already-extracted navigations from screen files
     for (const nav of navigations) {
-      if (!screen.navigations.some((n) => n.targetRoute === nav.targetRoute)) {
+      if (!screen.navigations.some((n) => n.targetRoute === nav.targetRoute && n.rawTarget === nav.rawTarget)) {
         screen.navigations.push(nav);
       }
     }
@@ -908,9 +966,9 @@ function extractNavigationsFromBlock(blockContent, routeConstants, routeHelpers)
     const rawArg = extractFirstArg(argStr);
     if (!rawArg) continue;
 
-    const targetRoute = resolveNavigateArg(rawArg, routeConstants, routeHelpers);
-    if (targetRoute) {
-      navigations.push({ targetRoute, label: null });
+    const rawTarget = resolveNavigateRaw(rawArg, routeConstants, routeHelpers);
+    if (rawTarget != null) {
+      navigations.push({ targetRoute: canonicalizeRoute(rawTarget), rawTarget, label: null });
     }
   }
   return navigations;

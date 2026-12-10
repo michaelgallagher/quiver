@@ -158,16 +158,83 @@ function findPreviewHosts(files) {
 }
 
 function parseSwiftFile(filePath, projectPath, urlBindings = null, previewHosts = new Set()) {
+  return parseSwiftViews(filePath, projectPath, urlBindings, previewHosts)[0] || null;
+}
+
+/**
+ * The SwiftUI screens in a file. A file with one View struct parses exactly
+ * as before. With several, each is parsed from its own body, except that a
+ * helper view drawn by another view in the same file (`DetailContent()`
+ * inside `DetailView`) folds into it, links included, unless something
+ * navigates to the helper itself (`navigationTargets`, from a first pass over
+ * the project). The first view also gets the code outside every view struct
+ * (extensions, helpers), which is what the whole file used to be attributed
+ * to. View structs nested inside another struct's body stay part of it.
+ */
+function parseSwiftViews(filePath, projectPath, urlBindings = null, previewHosts = new Set(), navigationTargets = null) {
   const raw = fs.readFileSync(filePath, "utf-8");
   const content = stripPreviews(stripSwiftComments(raw)).code;
   const relativePath = path.relative(projectPath, filePath);
 
-  // Must contain a SwiftUI View struct that isn't a preview host
-  const structMatch = [...content.matchAll(VIEW_STRUCT_RE)].find((m) => !previewHosts.has(m[1]));
-  if (!structMatch) return null;
+  // Top-level View structs that aren't preview hosts, with their extents.
+  const structs = [];
+  for (const m of content.matchAll(VIEW_STRUCT_RE)) {
+    if (structs.some((st) => m.index > st.start && m.index < st.end)) continue; // nested
+    const closure = findNextClosure(content, m.index);
+    structs.push({ name: m[1], start: m.index, end: closure ? closure.end + 1 : content.length });
+  }
+  const views = structs.filter((st) => !previewHosts.has(st.name));
+  if (views.length === 0) return [];
+  if (views.length === 1) return [parseViewCode(views[0].name, content, filePath, relativePath, urlBindings)];
 
-  const viewName = structMatch[1];
+  // Everything outside the view structs goes with the first view.
+  let outside = "";
+  let at = 0;
+  for (const st of structs) {
+    outside += content.slice(at, st.start);
+    at = st.end;
+  }
+  outside += content.slice(at);
+  for (const st of views) st.own = content.slice(st.start, st.end);
 
+  // Fold each helper view into the view in this file that draws it.
+  const parentOf = new Map();
+  if (navigationTargets) {
+    views.forEach((st, i) => {
+      if (i === 0 || navigationTargets.has(st.name)) return;
+      const drawn = new RegExp(`\\b${st.name}\\s*[({]`);
+      const user = views.find((other) => other !== st && drawn.test(other.own));
+      if (user) parentOf.set(st.name, user.name);
+    });
+  }
+  const rootOf = (name) => {
+    const seen = new Set();
+    while (parentOf.has(name) && !seen.has(name)) { seen.add(name); name = parentOf.get(name); }
+    return name;
+  };
+  const codeOf = new Map();
+  views.forEach((st, i) => {
+    const root = rootOf(st.name);
+    const code = st.own + (i === 0 ? "\n" + outside : "");
+    codeOf.set(root, (codeOf.get(root) ? codeOf.get(root) + "\n" : "") + code);
+  });
+  return views
+    .filter((st) => codeOf.has(st.name))
+    .map((st) => parseViewCode(st.name, codeOf.get(st.name), filePath, relativePath, urlBindings));
+}
+
+/** Every view something navigates to (push, sheet, cover, tab, destination). */
+function collectNavigationTargets(views) {
+  const targets = new Set();
+  for (const v of views) {
+    for (const list of [v.pushLinks, v.sheets, v.fullScreenCovers, v.tabChildren, v.navigationDestinations]) {
+      for (const { target } of list || []) targets.add(target);
+    }
+  }
+  return targets;
+}
+
+function parseViewCode(viewName, content, filePath, relativePath, urlBindings) {
   const result = {
     viewName,
     filePath,
@@ -199,8 +266,8 @@ function parseSwiftFile(filePath, projectPath, urlBindings = null, previewHosts 
  * through so call sites that say `activeCover = .caseName` in a different
  * file can be resolved.
  *
- * Returns `parsed[]` in the same shape as a series of `parseSwiftFile`
- * calls — `null`-returning files (no `struct ... : View`) are filtered out.
+ * Returns `parsed[]`: one entry per top-level View struct (see
+ * `parseSwiftViews`). Files with no `struct ... : View` add nothing.
  */
 function parseSwiftProject(swiftFiles, projectPath) {
   const urlBindings = new Map();
@@ -216,11 +283,17 @@ function parseSwiftProject(swiftFiles, projectPath) {
   }
   const previewHosts = findPreviewHosts(stripped);
 
-  // Pass 2 — parse each file with bindings available for indirection lookup.
+  // Pass 2 — parse each file with bindings available for indirection lookup:
+  // first every view on its own, to learn what is navigated to;
+  // then again, folding helper views into the views that draw them.
+  const unfolded = [];
+  for (const filePath of swiftFiles) {
+    unfolded.push(...parseSwiftViews(filePath, projectPath, urlBindings, previewHosts));
+  }
+  const navigationTargets = collectNavigationTargets(unfolded);
   const parsed = [];
   for (const filePath of swiftFiles) {
-    const view = parseSwiftFile(filePath, projectPath, urlBindings, previewHosts);
-    if (view) parsed.push(view);
+    parsed.push(...parseSwiftViews(filePath, projectPath, urlBindings, previewHosts, navigationTargets));
   }
   return parsed;
 }
@@ -1041,4 +1114,4 @@ function toLabel(viewName) {
     .trim();
 }
 
-module.exports = { parseSwiftFile, parseSwiftProject, toLabel, stripPreviews, findPreviewHosts };
+module.exports = { parseSwiftFile, parseSwiftViews, parseSwiftProject, toLabel, stripPreviews, findPreviewHosts };

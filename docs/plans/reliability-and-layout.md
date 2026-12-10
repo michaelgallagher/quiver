@@ -847,6 +847,20 @@ What counts as a redirect is unchanged: the old probe read the URL at `domconten
 
 Tests: `test/redirect-probe.test.js` runs against a real server: a redirect that depends on the session cookie, a chain of two, a 404, a query string, and six pages that each take 0.4 s, probed in well under the 2.4 s one at a time would take. 309 tests: 302 pass, 7 known gaps, 0 fail. Both smoke scripts pass. Checked the same day on a web test prototype (two sign-in scenarios, 16 unmatched links): probing took 0.6 s, against 1.1 s for the previous commit, and the maps were the same (2 pages, 3 links, same capture statuses). That prototype answers quickly; the gain is larger for slow pages or many links, since each old probe also waited for the page to render.
 
+**6.11 The known gaps (2026-12-10).** The seven `todo` tests from Phase 1 are fixed, so the suite has none left:
+- **Scenario files:** `flow-serializer.js` now writes `Wait`, `WaitForUrl`, `WaitForSelector`, `Submit` and `Use` steps, which it used to write as `# Unknown step type`. A recording with any of them now loads back as it was saved.
+- **Several SwiftUI views in one file:** `parseSwiftFile` only read the first `struct X: View` and gave it the whole file's links. Now `parseSwiftViews` reads every top-level view struct, each from its own body. A helper view drawn by another view in the same file (`DetailContent()` inside `DetailView`) folds into it, links included, unless something navigates to the helper. Otherwise a screen whose links live in a helper would lose them and the helper would show up as a stray start screen. The first view still gets the code outside every view struct. A file with one view parses exactly as before.
+- **Kotlin `composable("route")`:** a route given as the first positional argument is now read, like `route = …`. Both places that read composable arguments share `composableRouteArg`.
+- **Kotlin parameterised routes:** canonicalising drops parameter segments, so `messages/{messageId}` became `messages`, collided with the real Messages screen and disappeared, and `navigate("messages/$id")` became a link from Messages to itself. Now a parameterised route keeps its parameter (`messages/{messageId}`) only when dropping it would collide with another registered route. Navigate calls with a parameter (`"messages/$id"`, `"messages/42"`) link to it when the segments match. Routes that don't collide keep the same ids as before, so saved positions stay put.
+- **The two URL normalisers agree** (`canonicalizePath` in the crawler, `normalizeUrlPath` in the graph builder), through rules shared in `src/url-segments.js`:
+  - Generated ids (6–12 letters and digits, both present) collapse to `:id` in both. That's stricter than the crawler's old rule: a word followed by a number (`question1`, `step12`) or a number followed by a word (`10mg`) is a page name and stays.
+  - Query values are kept (`?page=1` and `?page=2` are different pages). Only template expressions in static templates collapse.
+  - A leading `//` is a path, not a host.
+
+Effect on the local test prototypes, parsed statically before and after (nothing built or run): the Android prototype gains 2 screens from an experimental component's own `NavHost`, which uses positional routes. The iOS prototype gains 1 view, a second view with its own link at the end of a file; no views or links are lost. One web prototype loses 2 nodes, seed-data pages (`/clinics/<id>`, `/participants/<id>`) that now merge with their `:id` pages. The other two web prototypes are unchanged. Crawled web maps can gain pages whose names end in a number, which the crawler used to merge into one `:id` page; not checked on a real crawl.
+
+317 tests: 317 pass, 0 todo, 0 fail. Both smoke scripts pass. The Kotlin fixture's golden file gains the `messages/{messageId}` node and its link.
+
 ## Decisions to confirm with the maintainer
 
 1. ~~**Stable layout** (Phase 2).~~ Decided: keep the layout fixed, with an optional Close gaps button. Built.

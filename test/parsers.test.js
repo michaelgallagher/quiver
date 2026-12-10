@@ -22,7 +22,7 @@ function kotlinGraph(dir) {
   const { scanKotlinFiles } = require("../src/kotlin-scanner");
   const { parseKotlinProject } = require("../src/kotlin-parser");
   const { buildKotlinGraph } = require("../src/kotlin-graph-builder");
-  const p = path.join(FIXTURES, dir);
+  const p = path.resolve(FIXTURES, dir);
   return buildKotlinGraph(parseKotlinProject(scanKotlinFiles(p), p));
 }
 
@@ -80,11 +80,18 @@ test("web: static prototype fixture", () => {
 
 // Known gaps: each of these is a real cause of missing screens.
 
-test("swift: every View struct in a file becomes a node", { todo: "parseSwiftFile only reads the first `struct X: View` in each file" }, () => {
+test("swift: every View struct in a file becomes a node", () => {
   const g = swiftGraph("swift-gaps");
   for (const name of ["BookAppointmentView", "BookingConfirmedView", "PastAppointmentsView"]) {
     assert.ok(ids(g).has(name), `${name} missing`);
   }
+  // Each struct's links come from its own body.
+  const from = (src) => g.edges.filter((e) => e.source === src).map((e) => e.target).sort();
+  assert.deepEqual(from("AppointmentsView"), ["BookAppointmentView", "PastAppointmentsView"]);
+  assert.deepEqual(from("BookAppointmentView"), ["BookingConfirmedView"]);
+  // A helper view drawn by a screen in the same file folds into it.
+  assert.ok(!ids(g).has("ReminderContent"), "the helper isn't its own node");
+  assert.deepEqual(from("ReminderView"), ["ReminderSettingsView"]);
 });
 
 test("swift: standard NavigationLink forms are detected", () => {
@@ -93,13 +100,49 @@ test("swift: standard NavigationLink forms are detected", () => {
   assert.ok(ids(g).has("DestinationArgumentView"));
 });
 
-test("kotlin: positional composable(route) registrations are detected", { todo: "extractNavHostEntries only accepts `composable(route = …)`; docs say `composable(\"route\")` works" }, () => {
-  assert.ok(ids(kotlinGraph("kotlin-gaps")).has("home"));
+test("kotlin: positional composable(route) registrations are detected", () => {
+  const g = ids(kotlinGraph("kotlin-gaps"));
+  for (const route of ["home", "messages", "profile", "settings"]) assert.ok(g.has(route), `${route} missing`);
 });
 
-test("kotlin: a parameterised route reached by an interpolated navigate() is a node", { todo: "messages/{messageId} is registered but dropped" }, () => {
+test("kotlin: a parameterised route reached by an interpolated navigate() is a node", () => {
   const g = kotlinGraph("kotlin-app");
-  assert.ok([...ids(g)].some((id) => id.startsWith("messages/")));
+  assert.ok(ids(g).has("messages/{messageId}"), "the detail route is its own node");
+  assert.ok(ids(g).has("messages"), "the list keeps its id");
+  assert.ok(g.edges.some((e) => e.source === "messages" && e.target === "messages/{messageId}"), "navigate(\"messages/$id\") links to it");
+  assert.ok(!g.edges.some((e) => e.source === "messages" && e.target === "messages"), "no self-link");
+});
+
+test("kotlin: a parameterised route with no plain route of the same name keeps its usual id", () => {
+  const fs = require("fs");
+  const os = require("os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "quiver-kt-"));
+  try {
+    const src = path.join(dir, "app", "src", "main", "java", "com", "example", "solo");
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, "Nav.kt"), `package com.example.solo
+import androidx.compose.runtime.Composable
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+
+@Composable
+fun AppNavigation(navController: NavHostController) {
+    NavHost(navController = navController, startDestination = "home") {
+        composable("home") {
+            HomeScreen(onOpen = { id -> navController.navigate("prescriptions/$id") })
+        }
+        composable("prescriptions/{id}") {
+            PrescriptionScreen()
+        }
+    }
+}
+`);
+    const g = kotlinGraph(dir);
+    assert.deepEqual([...ids(g)].sort(), ["home", "prescriptions"]);
+    assert.ok(g.edges.some((e) => e.source === "home" && e.target === "prescriptions"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("web: POST-only route handlers don't become page nodes", () => {

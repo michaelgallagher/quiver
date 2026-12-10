@@ -35,6 +35,12 @@
       "startOrder": 1
     },
     {
+      "id": "messages/{messageId}",
+      "type": "screen",
+      "layoutRank": 1,
+      "subgraphOwner": "messages"
+    },
+    {
       "id": "profile",
       "type": "screen",
       "layoutRank": 0,
@@ -58,6 +64,7 @@
     "home -> messages [tab]",
     "home -> profile [tab]",
     "messages -> home [tab]",
+    "messages -> messages/{messageId} [link]",
     "messages -> profile [tab]",
     "profile -> home [tab]",
     "profile -> messages [tab]",

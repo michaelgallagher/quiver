@@ -1,4 +1,5 @@
 const { minimatch } = require("minimatch");
+const { looksLikeGeneratedId, collapseLeadingSlashes } = require("./url-segments");
 
 /**
  * The set of edge types that represent meaningful forward navigation.
@@ -75,6 +76,7 @@ const DEFAULT_CANONICALIZATION_OPTIONS = {
   collapseNumericSegments: true,
   collapseUuidSegments: true,
   collapseDateSegments: true,
+  collapseGeneratedIdSegments: true,
   collapseTemplateExpressions: true,
   sortQueryParams: true,
   dropIgnoredQueryParams: true,
@@ -139,6 +141,7 @@ function isProbablyAppRoute(urlPath) {
     collapseNumericSegments: false,
     collapseUuidSegments: false,
     collapseDateSegments: false,
+    collapseGeneratedIdSegments: false,
     collapseTemplateExpressions: false,
     sortQueryParams: false,
     dropIgnoredQueryParams: false,
@@ -196,6 +199,7 @@ function normalizeUrlPath(urlPath, options = DEFAULT_CANONICALIZATION_OPTIONS) {
   if (!normalized.startsWith("/")) {
     normalized = `/${normalized}`;
   }
+  normalized = collapseLeadingSlashes(normalized);
 
   let parsed;
   try {
@@ -267,9 +271,16 @@ function canonicalizePathSegment(segment, options) {
     return ":id";
   }
 
+  if (options.collapseGeneratedIdSegments && looksLikeGeneratedId(decoded)) {
+    return ":id";
+  }
+
   return decoded;
 }
 
+// Query values are kept as they are (?page=1 and ?page=2 are different
+// pages, as the crawler sees them). Only template expressions in static
+// templates, like ?id={{ item.id }}, collapse.
 function canonicalizeQueryValue(value, options) {
   const trimmed = String(value || "").trim();
   if (!trimmed) return trimmed;
@@ -279,18 +290,6 @@ function canonicalizeQueryValue(value, options) {
     containsTemplateExpression(trimmed)
   ) {
     return ":param";
-  }
-
-  if (options.collapseUuidSegments && isUuidLike(trimmed)) {
-    return ":uuid";
-  }
-
-  if (options.collapseDateSegments && isDateLike(trimmed)) {
-    return ":date";
-  }
-
-  if (options.collapseNumericSegments && isNumericId(trimmed)) {
-    return ":id";
   }
 
   return trimmed;

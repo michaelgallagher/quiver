@@ -52,8 +52,16 @@ test("deriveScope takes the first path segment of each visited URL", () => {
   );
 });
 
-test("Wait steps survive a serialize/parse round trip", { todo: "flow-serializer has no case for 'wait'; it writes '# Unknown step type'" }, () => {
-  const text = serializeFlow({ startUrl: "/", setupSteps: [], mapSteps: [{ type: "wait", ms: 500 }] });
+test("Wait, WaitForUrl, WaitForSelector, Submit and Use steps survive a serialize/parse round trip", () => {
+  const steps = [
+    { type: "wait", ms: 500 },
+    { type: "waitForUrl", url: "/dashboard" },
+    { type: "waitForSelector", selector: "#results .row" },
+    { type: "submit", selector: "form#login" },
+    { type: "use", fragment: "sign-in" },
+  ];
+  const text = serializeFlow({ startUrl: "/", setupSteps: [], mapSteps: steps });
+  assert.doesNotMatch(text, /Unknown step type/);
   const parsed = parseFlowText(text, "x.flow");
-  assert.ok(parsed.steps.some((s) => s.type === "wait" && s.ms === 500));
+  assert.deepEqual(parsed.steps.filter((s) => s.type !== "beginMap" && s.type !== "endMap"), steps);
 });
