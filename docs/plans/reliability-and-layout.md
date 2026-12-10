@@ -754,7 +754,7 @@ Revisit it if a prototype with several hundred routes is too slow even with the 
 
 These were found in the 2026-12-02 review. Do them when they're nearby, or at the end.
 
-- **Move the viewer's CSS and JS out of template strings.** Put them in `src/viewer/*.css` and `src/viewer/*.js`, copied at build time. `build-viewer.js` is 4,095 lines today, and Phase 2 starts this.
+- ~~**Move the viewer's CSS and JS out of template strings.**~~ Done 2026-12-10, see 6.1 below.
 - **Merge the duplicated helpers:**
   - `writeFlowFile`, `pngDimensions`, `parseNavLine`, `awaitFinish` and `sleep` in both recorders go into `src/recorder-common.js`;
   - `findXcodeProject` and `findDeveloperDir` in `swift-crawler.js` and `swift-spike-runner.js` go into `src/ios-host.js`.
@@ -772,6 +772,10 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
   - prune merged branches;
   - add a minimal CI workflow that runs `npm test`;
   - update the dependencies that are behind (Playwright 1.58 → 1.65 first).
+
+**6.1 Viewer CSS and JS in their own files (2026-12-10).** The viewer's stylesheet, script and theme bootstrap are now plain files: `src/viewer/viewer.css` (1,243 lines), `src/viewer/viewer.js` (2,249 lines) and `src/viewer/theme-bootstrap.js`. `build-viewer.js` reads them and writes them into each output folder as before (`styles.css`, `viewer.js`, `theme-bootstrap.js`), so nothing changes for users or for `build-index.js`, which also writes the bootstrap. `build-viewer.js` went from 3,876 lines to 383.
+
+Each file was written from the old function's own output, so escapes in the template strings come out exactly as they did. Checked by building the Swift and Kotlin fixture maps before and after: `styles.css`, `viewer.js`, `theme-bootstrap.js`, `layout.js` and the vendor files are byte-identical, and the HTML and JSON differ only in timestamps and generation IDs. 289 tests: 282 pass, 7 known gaps, 0 fail. Both smoke scripts pass. `scripts/smoke-test-phase4-runtime.js` fails with or without this change, because it opens a fixed local map (`quiver-output/maps/<name>`) that no longer exists.
 
 ## Decisions to confirm with the maintainer
 
