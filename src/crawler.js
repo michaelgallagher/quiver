@@ -11,7 +11,7 @@ function sessionDataFor(urlPath, sessionData) {
   return best && Object.keys(sessionData[best]).length ? sessionData[best] : null;
 }
 const { chromium } = require("playwright");
-const { spawn } = require("child_process");
+const { spawn, execFileSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 
@@ -842,6 +842,7 @@ async function startServer(prototypePath, port) {
 
         if (output.includes("Running at") || output.includes("Running on") || output.includes("localhost")) {
           started = true;
+          clearTimeout(giveUp);
           setTimeout(() => resolve({ child, port: detectedPort }), 1000);
         }
       }
@@ -863,11 +864,14 @@ async function startServer(prototypePath, port) {
       if (listening && !started) {
         started = true;
         clearInterval(pollInterval);
+        clearTimeout(giveUp);
         setTimeout(() => resolve({ child, port: detectedPort }), 500);
       }
     }, 500);
 
-    setTimeout(() => {
+    // Stop waiting after 15 s. Cleared once the server is up, or this timer
+    // alone would keep every run going for at least 15 s.
+    const giveUp = setTimeout(() => {
       clearInterval(pollInterval);
       if (!started) {
         started = true;
@@ -882,15 +886,30 @@ async function startServer(prototypePath, port) {
  */
 function stopServer(child) {
   return new Promise((resolve) => {
-    if (!child || child.killed) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
       resolve();
       return;
     }
+
+    // Processes the server started (a prototype kit may run esbuild, for
+    // example). If the server is force-killed they're left running, and one
+    // holding the server's output pipe kept Quiver from ever exiting.
+    const descendants = descendantPids(child.pid);
 
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
+      for (const pid of descendants) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
+      for (const stream of [child.stdin, child.stdout, child.stderr]) {
+        if (stream) stream.destroy();
+      }
       resolve();
     };
 
@@ -898,12 +917,36 @@ function stopServer(child) {
     child.kill("SIGTERM");
 
     setTimeout(() => {
-      if (!child.killed) {
+      // child.killed only means a signal was sent; check it actually exited.
+      if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGKILL");
       }
       finish();
     }, 3000);
   });
+}
+
+/** All processes below pid (children, their children, ...). Empty where pgrep isn't available. */
+function descendantPids(pid) {
+  const found = [];
+  const queue = [pid];
+  while (queue.length > 0 && found.length < 200) {
+    const parent = queue.shift();
+    let out = "";
+    try {
+      out = execFileSync("pgrep", ["-P", String(parent)], { encoding: "utf-8" });
+    } catch {
+      continue; // no children, or no pgrep
+    }
+    for (const line of out.split("\n")) {
+      const child = Number(line.trim());
+      if (child) {
+        found.push(child);
+        queue.push(child);
+      }
+    }
+  }
+  return found;
 }
 
 /**

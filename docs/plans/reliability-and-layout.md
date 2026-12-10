@@ -800,6 +800,13 @@ Cost: a click that doesn't navigate now waits about 0.8 s instead of 0.5 s; a pa
 
 Two things this showed:
 - ~~**A screenshot that fails aborts the whole run.**~~ Fixed 2026-12-10. Another submit led to a page the prototype's server never finishes sending (`readyState` stays "loading"), and Playwright's screenshot timed out after 30 s waiting for fonts. The old waits never reached that page, so they didn't hit it. `visitPage` now catches the failure: the page stays on the map with no screenshot, marked failed with reason `screenshot-failed` and Playwright's message as the detail, and the run carries on. Test: `test/page-settle.test.js` serves a page that never finishes.
+
+  Re-running the scenario on the real prototype confirmed it: `/appointments` is on the map as failed with the timeout message, and the run went on to the next page. But the run then never exited, which turned up three bugs in `startServer` and `stopServer` (`src/crawler.js`), all fixed:
+  - **Servers that ignore SIGTERM were never force-killed.** `stopServer` only sent SIGKILL `if (!child.killed)`, but Node sets `killed` once a signal is sent, not once the process exits. It now checks `exitCode` and `signalCode`.
+  - **Processes the server started were left running.** The prototype's server, still busy with the stuck request, ignored SIGTERM. Once it was killed, the `esbuild` service it started was orphaned, still holding the server's stderr pipe, which kept Quiver running for good. `stopServer` now lists the server's descendants (`pgrep -P`, recursively; where there's no `pgrep` this is skipped) before stopping it, kills any still running afterwards, and closes the server's pipes. The server isn't started in its own process group, so Ctrl-C still stops it along with Quiver.
+  - **Every web run lasted at least 15 s from server start.** The "give up waiting for the server" timer was never cleared once the server was up. It now is.
+
+  Test: `test/stop-server.test.js` starts `test/fixtures/stubborn-server`, a server that ignores SIGTERM and starts a helper sharing its output, then checks that `stopServer` stops both and that the process exits. A final re-run on the real prototype exited as soon as the map was built, leaving nothing running.
 - **Redirect probing is slow:** one page load per unresolved link, in sequence. Probing with a request (no rendering), in parallel, or only links that look like they could redirect would cut it down.
 
 ## Decisions to confirm with the maintainer
