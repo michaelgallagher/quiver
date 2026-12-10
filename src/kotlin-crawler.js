@@ -4,6 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const { generateAndroidTest, planAndroidTests, sanitizeFilename } = require("./android-test-generator");
 const { markCaptured, markFailed, markUnreachable } = require("./capture-status");
+const { prepareBuildCopy, isInside } = require("./build-copy");
 
 // ---------------------------------------------------------------------------
 // Main entry point
@@ -28,9 +29,13 @@ async function crawlAndScreenshotAndroid(graph, options) {
   // Sub-phases of "Screenshots" for the run's timings (src/phase-timer.js).
   const phase = (name) => { if (options.timer) options.timer.start(`Screenshots: ${name}`); };
 
-  // 1. Locate app module + gradle project root
-  const appModule = findAppModule(prototypePath);
-  console.log(`   App module: ${path.relative(prototypePath, appModule.dir)}`);
+  // 1. Locate app module + gradle project root, then use the same ones in a
+  //    kept copy of the prototype (src/build-copy.js), so the prototype
+  //    itself is never changed.
+  const found = findAppModule(prototypePath);
+  console.log(`   App module: ${path.relative(prototypePath, found.dir)}`);
+  const work = buildCopyFor(prototypePath, found);
+  const appModule = { dir: work.rebase(found.dir), projectRoot: work.rebase(found.projectRoot) };
 
   // 2. Extract metadata (package + main activity)
   const metadata = extractProjectMetadata(appModule);
@@ -88,14 +93,14 @@ async function crawlAndScreenshotAndroid(graph, options) {
     );
     if (buildResult.status !== 0) {
       const out = [buildResult.stdout, buildResult.stderr].filter(Boolean).join("\n");
-      throw new Error(`Gradle build failed (status ${buildResult.status}):\n${out.slice(-3000)}`);
+      throw new Error(`Gradle build failed (status ${buildResult.status}):\n${work.toOriginal(out.slice(-3000))}`);
     }
 
     // 8. Locate APKs
     const appApk = findApk(appModule, "debug", { test: false });
     const testApk = findApk(appModule, "debug", { test: true });
-    console.log(`   App APK:  ${path.relative(prototypePath, appApk)}`);
-    console.log(`   Test APK: ${path.relative(prototypePath, testApk)}`);
+    console.log(`   App APK:  ${path.relative(work.dir, appApk)}`);
+    console.log(`   Test APK: ${path.relative(work.dir, testApk)}`);
 
     // 9. Install
     phase("install");
@@ -210,6 +215,18 @@ async function crawlAndScreenshotAndroid(graph, options) {
  *   several application modules, selects the one whose gradle-file path matches
  *   (e.g. "demonhsapp2"). Errors with the available list if it matches none.
  */
+/**
+ * The build copy for an Android prototype. Gradle runs from the project root
+ * (where gradlew is), so build in place if that's above the prototype folder.
+ */
+function buildCopyFor(prototypePath, appModule) {
+  return prepareBuildCopy(prototypePath, {
+    inPlaceReason: isInside(appModule.projectRoot, prototypePath)
+      ? undefined
+      : `its Gradle project root (${appModule.projectRoot}) is outside it`,
+  });
+}
+
 function findAppModule(prototypePath, moduleHint) {
   // Find all build.gradle / build.gradle.kts files
   const gradleFiles = globSync("**/build.gradle*", {
@@ -819,6 +836,7 @@ function detectIndent(source, anchorIdx) {
 
 module.exports = {
   crawlAndScreenshotAndroid,
+  buildCopyFor,
   addTestDependencies,
   firstInstrumentationError,
   // Device/build helpers reused by the native recorder (src/android-recorder.js).

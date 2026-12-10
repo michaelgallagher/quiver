@@ -23,6 +23,7 @@ const {
   detectNavigationStackPattern,
   injectQuiverRouteHandler,
 } = require("./swift-injector");
+const { prepareBuildCopy, rebaseParsedViews } = require("./build-copy");
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -62,19 +63,24 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
   // Sub-phases of "Screenshots" for the run's timings (src/phase-timer.js).
   const phase = (name) => { if (options.timer) options.timer.start(`Screenshots: ${name}`); };
 
-  // 1. Inject route-handler code
+  // 1. Inject route-handler code, into a kept copy of the prototype
+  //    (src/build-copy.js), so the prototype itself is never changed.
   phase("inject");
+  const work = prepareBuildCopy(prototypePath);
+  const buildRoot = work.dir;
   console.log("   Injecting route-handler code...");
-  const { cleanup, routePlan } = injectQuiverRouteHandler(graph, prototypePath, parsedViews);
+  const { cleanup, routePlan } = injectQuiverRouteHandler(
+    graph, buildRoot, rebaseParsedViews(parsedViews, prototypePath, buildRoot),
+  );
 
   let captured = 0;
 
   try {
     // 2. Find the Xcode project and build
-    const xcodeProject = findXcodeProject(prototypePath);
+    const xcodeProject = findXcodeProject(buildRoot);
     const isWorkspace = xcodeProject.endsWith(".xcworkspace");
     const projectFlag = isWorkspace ? "-workspace" : "-project";
-    console.log(`   Xcode project: ${path.relative(prototypePath, xcodeProject)}`);
+    console.log(`   Xcode project: ${path.relative(buildRoot, xcodeProject)}`);
 
     const scheme = getScheme(xcodeProject, projectFlag);
     console.log(`   Scheme: ${scheme}`);
@@ -100,7 +106,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
         "-quiet",
       ],
       {
-        cwd: prototypePath,
+        cwd: buildRoot,
         timeout: 300_000,
         encoding: "utf-8",
         env: { ...process.env, DEVELOPER_DIR: findDeveloperDir() },
@@ -109,7 +115,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
 
     if (buildResult.status !== 0) {
       const out = [buildResult.stdout, buildResult.stderr].filter(Boolean).join("\n");
-      throw new Error(`xcodebuild build failed:\n${formatBuildError(out)}`);
+      throw new Error(`xcodebuild build failed:\n${work.toOriginal(formatBuildError(out))}`);
     }
 
     // 4. Find the built .app and extract bundle ID

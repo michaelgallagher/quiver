@@ -3,6 +3,7 @@ const { globSync } = require("glob");
 const path = require("path");
 const fs = require("fs");
 const { generateXCUITest, sanitizeFilename } = require("./xctest-generator");
+const { prepareBuildCopy } = require("./build-copy");
 
 // ---------------------------------------------------------------------------
 // Main entry point
@@ -28,11 +29,14 @@ async function crawlAndScreenshotIos(graph, options) {
   const projectSlug = path.basename(prototypePath).replace(/[^a-zA-Z0-9_-]/g, "-");
   const derivedDataPath = `/tmp/flow-map-derived-data-${projectSlug}`;
 
-  // 1. Locate the Xcode project
-  const xcodeProject = findXcodeProject(prototypePath);
+  // 1. Locate the Xcode project, in a kept copy of the prototype
+  //    (src/build-copy.js), so the prototype itself is never changed.
+  const work = prepareBuildCopy(prototypePath);
+  const buildRoot = work.dir;
+  const xcodeProject = findXcodeProject(buildRoot);
   const isWorkspace = xcodeProject.endsWith(".xcworkspace");
   const projectFlag = isWorkspace ? "-workspace" : "-project";
-  console.log(`   Xcode project: ${path.relative(prototypePath, xcodeProject)}`);
+  console.log(`   Xcode project: ${path.relative(buildRoot, xcodeProject)}`);
 
   // 2. Get scheme and UITest target name from xcodebuild -list
   const { scheme, uitestTarget } = getProjectInfo(
@@ -43,8 +47,8 @@ async function crawlAndScreenshotIos(graph, options) {
   console.log(`   Scheme: ${scheme}  UITest target: ${uitestTarget}`);
 
   // 3. Find the UITest Swift file to temporarily replace
-  const uitestFile = findUITestFile(prototypePath, uitestTarget);
-  console.log(`   UITest file: ${path.relative(prototypePath, uitestFile)}`);
+  const uitestFile = findUITestFile(buildRoot, uitestTarget);
+  console.log(`   UITest file: ${path.relative(buildRoot, uitestFile)}`);
 
   // 4. Find an available simulator
   const simulator = findSimulator(developerDir);

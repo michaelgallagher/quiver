@@ -77,9 +77,22 @@ The NavController hook fires only on **navigations**. Screens shown another way 
 - The prototype must use Jetpack Compose + Navigation Compose (`androidx.navigation:navigation-compose`)
 - Instrumented-test dependencies are added for the run if the app module doesn't have them (see below)
 
+## Your prototype isn't changed
+
+Quiver doesn't inject its hooks into your prototype's folder. Each run first syncs the prototype into a copy at `~/.cache/quiver/build/<folder name>-<hash>/` (under `$XDG_CACHE_HOME` if that's set), then injects and builds there. The copy keeps its own build output between runs, so builds stay incremental. Only the first run in a new copy is a full build. Delete the folder to reclaim the space; the next run recreates it.
+
+Quiver builds in your prototype's own folder instead, as it used to, and says so, when:
+
+- the project refers to files outside its folder (a relative Swift package or Gradle `includeBuild`, or an Xcode file reference starting `../`), which a copy can't follow;
+- the Gradle root, where `gradlew` is, is above the folder you pointed Quiver at;
+- the sync fails;
+- `QUIVER_BUILD_IN_PLACE=1` is set.
+
+In those cases the injected code is removed again at the end of the run, including on Ctrl-C.
+
 ## What gets injected (and restored)
 
-On each run the tool touches two files in the prototype's main source tree, one in its `androidTest` tree, and, if needed, the app module's build file:
+On each run the tool touches these files in the build copy (or the prototype, when building in place): two in the main source tree, one in its `androidTest` tree, and, if needed, the app module's build file:
 
 | File | Action | Restore |
 |---|---|---|

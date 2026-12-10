@@ -16,6 +16,7 @@ const {
   detectIndent,
   disableAnimations,
   restoreAnimations,
+  buildCopyFor,
 } = require("./kotlin-crawler");
 const { canonicalizeRoute } = require("./kotlin-parser");
 const { sanitizeFilename } = require("./android-test-generator");
@@ -59,8 +60,11 @@ async function startAndroidRecording({
   module: moduleHint,
   open, // eslint-disable-line no-unused-vars -- opening is handled by the CLI
 }) {
-  const appModule = findAppModule(prototypePath, moduleHint);
-  console.log(`   App module: ${path.relative(prototypePath, appModule.dir)}`);
+  const found = findAppModule(prototypePath, moduleHint);
+  console.log(`   App module: ${path.relative(prototypePath, found.dir)}`);
+  // Inject into and build from a kept copy (src/build-copy.js).
+  const work = buildCopyFor(prototypePath, found);
+  const appModule = { dir: work.rebase(found.dir), projectRoot: work.rebase(found.projectRoot) };
 
   const metadata = extractProjectMetadata(appModule);
   console.log(`   Package: ${metadata.packageName}`);
@@ -112,13 +116,13 @@ async function startAndroidRecording({
         .filter(Boolean)
         .join("\n");
       throw new Error(
-        `Gradle build failed (status ${buildResult.status}):\n${out.slice(-3000)}`,
+        `Gradle build failed (status ${buildResult.status}):\n${work.toOriginal(out.slice(-3000))}`,
       );
     }
 
     // 2. Install + launch.
     const appApk = findApk(appModule, "debug", { test: false });
-    console.log(`   App APK: ${path.relative(prototypePath, appApk)}`);
+    console.log(`   App APK: ${path.relative(work.dir, appApk)}`);
     // -g grants all runtime permissions at install time, so the OS permission
     // dialog (e.g. POST_NOTIFICATIONS on Android 13+) never pops over the first
     // captured screen.

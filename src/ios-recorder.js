@@ -19,6 +19,7 @@ const { serializeFlow } = require("./flow-serializer");
 const { buildViewer } = require("./build-viewer");
 const { buildMermaid } = require("./build-mermaid");
 const { buildIndex } = require("./build-index");
+const { prepareBuildCopy } = require("./build-copy");
 
 // os_log subsystem the injected recorder emits under; the host filters the
 // simulator's unified log on it (`log stream --predicate 'subsystem == …'`).
@@ -53,16 +54,20 @@ async function startIosRecording({
   module: moduleHint,
   open, // eslint-disable-line no-unused-vars -- opening is handled by the CLI
 }) {
-  const xcodeProject = resolveXcodeProject(prototypePath, moduleHint);
+  // Inject into and build from a kept copy (src/build-copy.js), so the
+  // prototype itself is never changed.
+  const work = prepareBuildCopy(prototypePath);
+  const buildRoot = work.dir;
+  const xcodeProject = resolveXcodeProject(buildRoot, moduleHint);
   const isWorkspace = xcodeProject.endsWith(".xcworkspace");
   const projectFlag = isWorkspace ? "-workspace" : "-project";
-  console.log(`   Xcode project: ${path.relative(prototypePath, xcodeProject)}`);
+  console.log(`   Xcode project: ${path.relative(buildRoot, xcodeProject)}`);
 
   const scheme = getScheme(xcodeProject, projectFlag);
   console.log(`   Scheme: ${scheme}`);
 
-  const appFile = findAppEntryFile(prototypePath);
-  console.log(`   App entry: ${path.relative(prototypePath, appFile)}`);
+  const appFile = findAppEntryFile(buildRoot);
+  console.log(`   App entry: ${path.relative(buildRoot, appFile)}`);
 
   const simulator = findOrBootSimulator();
   console.log(`   Simulator: ${simulator.name} (${simulator.udid})`);
@@ -115,7 +120,7 @@ async function startIosRecording({
           "-quiet",
         ],
         {
-          cwd: prototypePath,
+          cwd: buildRoot,
           timeout: 600_000,
           encoding: "utf-8",
           env: { ...process.env, DEVELOPER_DIR: findDeveloperDir() },
@@ -135,7 +140,7 @@ async function startIosRecording({
       const out = [buildResult.stdout, buildResult.stderr]
         .filter(Boolean)
         .join("\n");
-      throw new Error(`xcodebuild build failed:\n${formatBuildError(out)}`);
+      throw new Error(`xcodebuild build failed:\n${work.toOriginal(formatBuildError(out))}`);
     }
 
     // 2. Install.
@@ -321,7 +326,7 @@ async function startIosRecording({
 
   if (graph.nodes.length === 0) {
     console.log(
-      `\n   No screens were captured. Did the app navigate, and did the appearance hook inject (see ${path.relative(prototypePath, appFile)})?`,
+      `\n   No screens were captured. Did the app navigate, and did the appearance hook inject (see ${path.relative(buildRoot, appFile)})?`,
     );
   } else {
     assignSubgraphLayout({

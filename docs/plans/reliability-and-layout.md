@@ -662,6 +662,36 @@ The batched routes take about 1.2 seconds each, against 2.3 for a launch each, s
 
 Tests: 4 more in `test/readiness.test.js`. Three run the batch against the fake `xcrun`, which now acts like the app: a full run, a crash mid-run with the relaunch, and batch mode never starting. One checks the generated Swift. 275 tests: 268 pass, 7 known gaps, 0 fail.
 
+**5.3 Build from a separate copy (2026-12-10).** The native capture paths (the iOS fast path, the XCUITest path and Android) and both recorders now inject into a kept copy of the prototype and build from that. `src/build-copy.js` syncs the prototype into `~/.cache/quiver/build/<folder name>-<hash of its path>/` (under `$XDG_CACHE_HOME` when set, like Quiver's other caches, rather than `.cache/quiver/build/` in the working folder). The sync is `rsync -a --delete`:
+
+- Modification times are kept, so Xcode and Gradle only rebuild what changed.
+- Files deleted from the prototype go from the copy too.
+- Build output, `.git`, `.gradle`, DerivedData, `xcuserdata` and similar folders aren't copied, and the copy's own versions are kept between runs, so builds stay incremental.
+
+The iOS injector gets the parsed views with their paths pointed into the copy. The Android runners find the app module in the prototype, then use the same one in the copy. Build errors are shown with the prototype's paths. Recorded `.flow` files still go into the prototype's `scenarios/` folder. Injected files are still restored afterwards, in the copy, and the next sync resets them anyway.
+
+Quiver builds in the prototype's own folder, as before, and says why, when:
+
+- the project refers to files outside its folder: a relative Swift package, a `../` file reference in the Xcode project, a workspace reference outside it, or a Gradle `includeBuild` or `projectDir` outside it;
+- the Gradle root (where `gradlew` is) is above the prototype folder;
+- the sync fails;
+- `QUIVER_BUILD_IN_PLACE=1` is set.
+
+`local.properties` is copied as it is: its SDK path is absolute, so it still works. Simulator builds aren't signed, so signing settings didn't matter here.
+
+Runs on both prototypes, first a new copy and then the same copy again:
+
+| | iOS, new copy | iOS, again | Android, new copy | Android, again |
+|---|---|---|---|---|
+| Sync | 0.2s | 0.1s | 0.2s | 0.0s |
+| Build | 19.8s | 8.6s | 30.6s | 0.6s |
+| Capture | 81.5s | 78.9s | 30.6s | 29.4s |
+| Total | 105.4s | 89.2s | 62.9s | 31.4s |
+
+The second runs match the in-place warm builds (8.2–8.7s on iOS, 0.6s on Android), so the copy costs nothing once it exists. The first run in a new copy is a cold build. The copies take 16 MB (iOS) and 263 MB (Android, mostly Gradle output). Coverage is unchanged: iOS 40 of 119 and Android 38 of 49. On Android, 37 of 38 screenshots are identical to 5.1's, and 1 differs by a few pixels. On iOS the differences are the dates the prototype works out from today's date. `git status` in both prototypes showed nothing from Quiver.
+
+Tests: `test/build-copy.test.js` (5 tests). 280 tests: 273 pass, 7 known gaps, 0 fail.
+
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 
 ## Phase 6: clean-up from the code review
