@@ -47,6 +47,8 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     readyTimeoutMs = 6000,
     // Longest to wait for the screen to stop changing once it's ready.
     stillMaxMs = 3000,
+    // One launch for all routes (Phase 5.2); false for one launch each.
+    batch = true,
     overrides = {},
   } = options;
 
@@ -135,13 +137,62 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
       console.log(`   ${deepFlowRoutes.size} of them are steps inside sheets or covers`);
     }
 
+    const jobs = [];
     for (const { route, nodeId } of routePlan.allRoutes) {
       const node = graph.nodes.find((n) => n.id === nodeId);
       if (!node) continue;
+      jobs.push({
+        node,
+        nodeId,
+        // Apply override if present
+        route: (overrides[nodeId] && overrides[nodeId].route) || route,
+        deep: deepFlowRoutes.has(route),
+      });
+    }
 
-      // Apply override if present
-      const effectiveRoute = (overrides[nodeId] && overrides[nodeId].route) || route;
+    // Keep a screenshot (or the failure) for one job.
+    function record(job, shot, ready, readyMs, stillMs) {
+      if (ready === "timeout") notReady.push(job.route);
+      waits.push({ route: job.route, readyMs, stillMs, shots: shot.shots });
+      if (shot.ok) {
+        job.node.screenshot = `screenshots/${sanitize(job.nodeId)}.png`;
+        markCaptured(job.node);
+        captured++;
+      } else {
+        console.warn(`   ⚠️  Screenshot failed for route "${job.route}"`);
+        markFailed(job.node, "screenshot-failed", shot.error);
+      }
+    }
+    const destFor = (job) => path.join(screenshotsDir, `${sanitize(job.nodeId)}.png`);
+    // The app only signals once its animations have finished, so then one
+    // screenshot is enough (each costs about half a second). Without the
+    // signal, wait the old fixed time and then for a still screen.
+    const shoot = (job, ready, waitedMs) => ready === "ready"
+      ? screenshotWhenStill(simulator.udid, destFor(job), { maxWaitMs: 0 })
+      : screenshotWhenStill(simulator.udid, destFor(job), { minWaitMs: Math.max(0, settleMs - waitedMs), maxWaitMs: stillMaxMs });
 
+    // One launch for every route (QuiverRoute.runBatch in the injected code).
+    // Whatever it doesn't reach goes through one launch per route below.
+    // Only routes made of pushes are batched. One that opens a sheet or
+    // cover, or goes on inside one, gets a launch of its own: resetting the
+    // navigation path doesn't reliably close a sheet, and what's left open
+    // breaks the routes after it.
+    const modalPrefixes = routePlan.sheetRoutes.map((r) => r.route);
+    // The home route is the empty path, which a prototype may react to (by
+    // moving a story on, say), so it gets a launch of its own too.
+    const opensModal = (job) => job.route === "home" ||
+      modalPrefixes.some((m) => job.route === m || job.route.startsWith(m + "/"));
+    let remaining = jobs;
+    if (batch && jobs.length > 0) {
+      const pushJobs = jobs.filter((j) => !opensModal(j));
+      const left = pushJobs.length > 0
+        ? await captureBatch({ udid: simulator.udid, bundleId, jobs: pushJobs, readyTimeoutMs, shoot, record })
+        : [];
+      remaining = [...left, ...jobs.filter(opensModal)];
+      console.log(`   ${pushJobs.length - left.length} route(s) in one launch, ${remaining.length} with a launch each (home, and routes that open a sheet or cover)`);
+    }
+
+    for (const job of remaining) {
       // Terminate any running instance
       spawnSync("xcrun", ["simctl", "terminate", simulator.udid, bundleId], {
         encoding: "utf-8",
@@ -149,38 +200,20 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
 
       // Launch with the route, streaming the app's stdout, and wait for the
       // injected code to print QUIVER_READY after its last navigation step.
-      const deep = deepFlowRoutes.has(route);
       const t0 = Date.now();
-      const launch = launchWithConsole(simulator.udid, bundleId, effectiveRoute);
-      const ready = await launch.waitForReady(readyTimeoutMs + (deep ? 1500 : 0));
+      const launch = launchWithConsole(simulator.udid, bundleId, ["-quiverRoute", job.route]);
+      const ready = await launch.waitForReady(readyTimeoutMs + (job.deep ? 1500 : 0));
       const t1 = Date.now();
       if (ready === "exited") {
         const why = launch.output().slice(-500);
-        console.warn(`   ⚠️  Launch failed for route "${effectiveRoute}": ${why}`);
-        markFailed(node, "launch-failed", why);
+        console.warn(`   ⚠️  Launch failed for route "${job.route}": ${why}`);
+        markFailed(job.node, "launch-failed", why);
         launch.stop();
         continue;
       }
-      if (ready === "timeout") notReady.push(effectiveRoute);
-
-      const destFile = path.join(screenshotsDir, `${sanitize(nodeId)}.png`);
-      // The app only signals once its animations have finished, so then one
-      // screenshot is enough (each costs about half a second). Without the
-      // signal, wait the old fixed time and then for a still screen.
-      const shot = ready === "ready"
-        ? await screenshotWhenStill(simulator.udid, destFile, { maxWaitMs: 0 })
-        : await screenshotWhenStill(simulator.udid, destFile, { minWaitMs: settleMs, maxWaitMs: stillMaxMs });
+      const shot = await shoot(job, ready, t1 - t0);
       launch.stop();
-      waits.push({ route: effectiveRoute, readyMs: t1 - t0, stillMs: Date.now() - t1, shots: shot.shots });
-
-      if (shot.ok) {
-        node.screenshot = `screenshots/${sanitize(nodeId)}.png`;
-        markCaptured(node);
-        captured++;
-      } else {
-        console.warn(`   ⚠️  Screenshot failed for route "${effectiveRoute}"`);
-        markFailed(node, "screenshot-failed", shot.error);
-      }
+      record(job, shot, ready, t1 - t0, Date.now() - t1);
     }
 
     console.log(`   Captured ${captured} of ${totalRoutes} routes`);
@@ -241,10 +274,10 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
  * failed, or the app crashed), or "timeout". stop() ends the console stream;
  * the app itself is terminated before the next launch.
  */
-function launchWithConsole(udid, bundleId, route) {
+function launchWithConsole(udid, bundleId, appArgs) {
   const child = spawn(
     "xcrun",
-    ["simctl", "launch", "--console-pty", udid, bundleId, "-quiverRoute", route],
+    ["simctl", "launch", "--console-pty", udid, bundleId, ...appArgs],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
   let out = "";
@@ -255,7 +288,26 @@ function launchWithConsole(udid, bundleId, route) {
   child.stderr.on("data", (d) => { out += d; });
   child.on("exit", () => { exited = true; settle(); });
   child.on("error", () => { exited = true; settle(); });
+  // Resolves "found" once pattern matches the output so far, "exited" if
+  // the launch ends first, or "timeout".
+  function waitFor(pattern, timeoutMs) {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (pattern.test(out)) return done("found");
+        if (exited) return done("exited");
+      };
+      const timer = setTimeout(() => done("timeout"), timeoutMs);
+      function done(result) {
+        clearTimeout(timer);
+        waiters.delete(check);
+        resolve(result);
+      }
+      waiters.add(check);
+      check();
+    });
+  }
   return {
+    waitFor,
     waitForReady(timeoutMs) {
       return new Promise((resolve) => {
         const check = () => {
@@ -275,6 +327,56 @@ function launchWithConsole(udid, bundleId, route) {
     output: () => out,
     stop() { if (!exited) child.kill(); },
   };
+}
+
+/**
+ * Capture every job in one launch: the injected QuiverRoute.runBatch works
+ * through the routes in quiver-routes.txt (written to the app's tmp folder),
+ * printing QUIVER_START|<i> and, once the screen is ready, QUIVER_READY|<i>.
+ * After each screenshot this creates quiver-ack-<i> there, and the app moves
+ * on. If the app stops (a crash) or stalls, that route is marked failed and
+ * the app is relaunched from the next one. Returns the jobs it never reached:
+ * all of them if batch mode didn't start, as with code injected before it.
+ */
+async function captureBatch({ udid, bundleId, jobs, readyTimeoutMs, shoot, record, startTimeoutMs = 20_000, relaunches = 5 }) {
+  const dataDir = spawnSync("xcrun", ["simctl", "get_app_container", udid, bundleId, "data"], { encoding: "utf-8" }).stdout.trim();
+  if (!dataDir) return jobs;
+  const tmp = path.join(dataDir, "tmp");
+  fs.mkdirSync(tmp, { recursive: true });
+  for (const f of fs.readdirSync(tmp)) if (f.startsWith("quiver-ack-")) fs.rmSync(path.join(tmp, f));
+  fs.writeFileSync(path.join(tmp, "quiver-routes.txt"), jobs.map((j) => j.route).join("\n"));
+
+  let next = 0;
+  let started = false;
+  for (let attempt = 0; attempt <= relaunches && next < jobs.length; attempt++) {
+    spawnSync("xcrun", ["simctl", "terminate", udid, bundleId], { encoding: "utf-8" });
+    const launch = launchWithConsole(udid, bundleId, ["-quiverBatch", "-quiverStart", String(next)]);
+    let i = next;
+    for (; i < jobs.length; i++) {
+      const job = jobs[i];
+      const t0 = Date.now();
+      // The first route waits for the launch too.
+      const start = await launch.waitFor(new RegExp(`QUIVER_START\\|${i}\\r?\\n`), i === next ? startTimeoutMs : 5000);
+      if (start !== "found") break;
+      started = true;
+      const ready = await launch.waitFor(new RegExp(`QUIVER_READY\\|${i}\\r?\\n`), readyTimeoutMs + (job.deep ? 1500 : 0));
+      if (ready === "exited") break;
+      const t1 = Date.now();
+      const shot = await shoot(job, ready === "found" ? "ready" : "timeout", t1 - t0);
+      record(job, shot, ready === "found" ? "ready" : "timeout", t1 - t0, Date.now() - t1);
+      fs.writeFileSync(path.join(tmp, `quiver-ack-${i}`), "");
+    }
+    launch.stop();
+    if (!started) return jobs.slice(next);
+    if (i >= jobs.length) { next = i; break; }
+    // The app stopped or stalled on route i: mark it and carry on after it.
+    const why = launch.output().slice(-300);
+    console.warn(`   ⚠️  The app stopped on route "${jobs[i].route}"; relaunching from the next one`);
+    markFailed(jobs[i].node, "launch-failed", why);
+    next = i + 1;
+  }
+  spawnSync("xcrun", ["simctl", "terminate", udid, bundleId], { encoding: "utf-8" });
+  return jobs.slice(next);
 }
 
 /**
@@ -465,6 +567,7 @@ function extractBundleId(appPath) {
 
 module.exports = {
   launchWithConsole,
+  captureBatch,
   screenshotWhenStill,
   crawlAndScreenshotIosFast,
   detectNavigationStackPattern,

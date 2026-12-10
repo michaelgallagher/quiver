@@ -467,6 +467,9 @@ function injectIntoNavigationHost(content, routePlan, enumType, parsedViews, pro
     ? insertHelperIntoNamedStruct(result, hostStructName, helperCode)
     : insertHelperAtStructBottom(result, helperCode);
 
+  // -- D: QuiverRoute, which every injected task reads the route from --
+  if (!result.includes(ROUTE_SENTINEL)) result = result.replace(/\s*$/, "\n") + QUIVER_ROUTE_STATE;
+
   return result;
 }
 
@@ -605,32 +608,36 @@ function generateTaskCode(level1Routes, pushableViews, enumType) {
 
   return `        .task {
             ${SENTINEL}
-            // quiver: read -quiverRoute launch arg and dispatch navigation.
-            let args = ProcessInfo.processInfo.arguments
-            guard let i = args.firstIndex(of: "-quiverRoute"), i + 1 < args.count else { return }
-            let segments = args[i + 1].split(separator: "/").map(String.init)
-            guard let first = segments.first else { return }
-            let level1: ${enumType}?
-            switch first {
-${cases}
-            default: level1 = nil
+            // quiver: navigate to the route, or each route in turn (QuiverRoute).
+            @MainActor func quiverNavigate(_ route: String) {
+                let segments = route.split(separator: "/").map(String.init)
+                let level1: ${enumType}?
+                switch segments.first ?? "" {
+${cases.replace(/^ {12}/gm, "                ")}
+                default: level1 = nil
+                }
+                // Nothing to push (the home route): the screen is already showing.
+                guard let level1 else { ${READY_SIGNAL}; return }
+                let pushableViews: Set<String> = [
+${pushableArray.replace(/^ {16}/gm, "                    ")}
+                ]
+                navigationPath = NavigationPath()
+                navigationPath.append(level1)
+                var pushed = 1
+                for segment in segments.dropFirst() {
+                    guard pushableViews.contains(segment) else { break }
+                    navigationPath.append(segment)
+                    pushed += 1
+                }
+                // Every segment pushed: this was the route's last step. Otherwise
+                // a sheet trigger or sub-host further down signals instead.
+                if pushed == segments.count { ${READY_SIGNAL} }
             }
-            // Nothing to push (the home route): the screen is already showing.
-            guard let level1 else { ${READY_SIGNAL}; return }
-            let pushableViews: Set<String> = [
-${pushableArray}
-            ]
-            navigationPath = NavigationPath()
-            navigationPath.append(level1)
-            var pushed = 1
-            for segment in segments.dropFirst() {
-                guard pushableViews.contains(segment) else { break }
-                navigationPath.append(segment)
-                pushed += 1
+            if QuiverRoute.isBatch {
+                await QuiverRoute.runBatch(navigate: quiverNavigate)
+            } else if let route = QuiverRoute.current {
+                quiverNavigate(route)
             }
-            // Every segment pushed: this was the route's last step. Otherwise
-            // a sheet trigger or sub-host further down signals instead.
-            if pushed == segments.count { ${READY_SIGNAL} }
         }`;
 }
 
@@ -744,7 +751,7 @@ function injectAppSplashSkip(prototypePath, backup) {
     const varName = splashVarMatch[1];
 
     // The skip itself: when launched with -quiverRoute, start past the splash.
-    const skipLine = `if ProcessInfo.processInfo.arguments.contains("-quiverRoute") { self._${varName} = State(initialValue: false) }`;
+    const skipLine = `if ProcessInfo.processInfo.arguments.contains("-quiverRoute") || ProcessInfo.processInfo.arguments.contains("-quiverBatch") { self._${varName} = State(initialValue: false) }`;
 
     // Anchor on `var body` — both injection strategies place code before it.
     const bodyIdx = content.search(/\n\s{4}var body\s*:/);
@@ -960,9 +967,8 @@ function generateSheetTriggerTask(parentViewName, triggers) {
   return `        .task {
             ${SENTINEL}
             // quiver: open sheet/cover when route targets a modal child.
-            let args = ProcessInfo.processInfo.arguments
-            guard let i = args.firstIndex(of: "-quiverRoute"), i + 1 < args.count else { return }
-            let segments = args[i + 1].split(separator: "/").map(String.init)
+            guard let route = QuiverRoute.current else { return }
+            let segments = route.split(separator: "/").map(String.init)
             guard segments.count > 1 else { return }
             guard segments.contains("${parentSegmentGuess}") || segments.first == "${parentSegment}" else { return }
 ${checks}
@@ -1094,9 +1100,8 @@ function generateSubHostTaskCode(viewName, pushableViews, pathVar) {
   return `        .task {
             ${SENTINEL}
             // quiver: push route within sub-NavigationStack after sheet opens.
-            let args = ProcessInfo.processInfo.arguments
-            guard let i = args.firstIndex(of: "-quiverRoute"), i + 1 < args.count else { return }
-            let segments = args[i + 1].split(separator: "/").map(String.init)
+            guard let route = QuiverRoute.current else { return }
+            let segments = route.split(separator: "/").map(String.init)
             guard let myIdx = segments.firstIndex(of: "${viewName}"), myIdx + 1 < segments.count else { return }
             let subPushableViews: Set<String> = [
 ${pushableArray}
@@ -1298,18 +1303,90 @@ function findCoverStack(content, rootViewName) {
   return null;
 }
 
-// Printed by the injected code once it has run the route's last navigation
-// step. The host launches with \`simctl launch --console-pty\`, which streams
-// the app's stdout, and takes the screenshot once the screen has settled
-// after this line (src/swift-spike-runner.js). fflush, because a pty may
-// still buffer a line.
+// Called by the injected code once it has run the route's last navigation
+// step; see QUIVER_ROUTE_STATE.
+const READY_SIGNAL = 'QuiverRoute.signalReady()';
+
+const ROUTE_SENTINEL = "// [quiver-route-state]";
+
+// Added once, to the host's file. The current route, read by every injected
+// task instead of each parsing the launch arguments, and the batch loop.
 //
-// It waits first until no layer in the app's windows has a one-off animation
-// running (a push, a sheet sliding up), checked every 50ms for up to 1.5
-// seconds. Repeating or long animations (a spinner, a pulse) don't count:
-// they'd never stop. Then the host needs one screenshot, not a series.
-// It's one line so it can go anywhere a statement can.
-const READY_SIGNAL = 'Task { @MainActor in try? await Task.sleep(nanoseconds: 100_000_000); func quiverAnimating(_ l: CALayer) -> Bool { (l.animationKeys() ?? []).contains { k in guard let a = l.animation(forKey: k) else { return false }; return a.repeatCount <= 1 && a.repeatDuration == 0 && !a.autoreverses && a.duration < 2 } || (l.sublayers ?? []).contains(where: quiverAnimating) }; for _ in 0..<30 { let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }; if !windows.contains(where: { quiverAnimating($0.layer) }) { break }; try? await Task.sleep(nanoseconds: 50_000_000) }; print("QUIVER_READY"); fflush(stdout) }';
+// One route (-quiverRoute <route>): current is that route.
+//
+// Batch (-quiverBatch [-quiverStart n]): one launch for every route. The host
+// writes the routes, one a line, to quiver-routes.txt in the app's tmp
+// folder. For each, runBatch sets current and navigates, which replaces the
+// navigation path in one go. The last step calls signalReady, which
+// waits for one-off animations to finish and prints QUIVER_READY|<index>.
+// The host takes the screenshot and creates quiver-ack-<index> in the same
+// folder, and the loop moves on. Only push routes are batched: a sheet or
+// cover can't be closed reliably from here, so the host gives routes that
+// open one a launch of their own, and the home route too (an empty path).
+const QUIVER_ROUTE_STATE = `
+
+${ROUTE_SENTINEL} quiver: the route being captured; see src/swift-injector.js.
+@MainActor
+enum QuiverRoute {
+    static var current: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-quiverRoute"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }()
+    static var index = -1
+    static var isBatch: Bool { ProcessInfo.processInfo.arguments.contains("-quiverBatch") }
+    private static var folder: URL { URL(fileURLWithPath: NSTemporaryDirectory()) }
+
+    static func signalReady() {
+        let i = index
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            // A push or a sheet sliding up; not a spinner, which never stops.
+            func animating(_ layer: CALayer) -> Bool {
+                (layer.animationKeys() ?? []).contains { key in
+                    guard let a = layer.animation(forKey: key) else { return false }
+                    return a.repeatCount <= 1 && a.repeatDuration == 0 && !a.autoreverses && a.duration < 2
+                } || (layer.sublayers ?? []).contains(where: animating)
+            }
+            for _ in 0..<30 {
+                if !windows().contains(where: { animating($0.layer) }) { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            print("QUIVER_READY|\\(i)")
+            fflush(stdout)
+        }
+    }
+
+    static func runBatch(navigate: @escaping @MainActor (String) -> Void) async {
+        let list = (try? String(contentsOf: folder.appendingPathComponent("quiver-routes.txt"), encoding: .utf8)) ?? ""
+        let routes = list.split(separator: "\\n").map(String.init)
+        let args = ProcessInfo.processInfo.arguments
+        var start = 0
+        if let i = args.firstIndex(of: "-quiverStart"), i + 1 < args.count { start = Int(args[i + 1]) ?? 0 }
+        for n in start..<max(start, routes.count) {
+            // navigate replaces the whole path in one go, so the app goes
+            // straight from one route to the next. Going back to the root in
+            // between can have side effects: a prototype may react to being
+            // back on its home screen (moving a story on, resetting the path).
+            index = n
+            current = routes[n]
+            print("QUIVER_START|\\(n)")
+            fflush(stdout)
+            navigate(routes[n])
+            let ack = folder.appendingPathComponent("quiver-ack-\\(n)").path
+            while !FileManager.default.fileExists(atPath: ack) {
+                try? await Task.sleep(nanoseconds: 30_000_000)
+            }
+        }
+        print("QUIVER_DONE")
+        fflush(stdout)
+    }
+
+    private static func windows() -> [UIWindow] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    }
+}
+`;
 
 const NON_INIT_WRAPPERS = new Set([
   "Environment", "EnvironmentObject", "FocusState", "Namespace", "AppStorage",
@@ -1452,9 +1529,8 @@ fileprivate struct QuiverDeepFlowStack<Root: View>: View {
                 .navigationDestination(for: String.self) { name in destination(name) }
         }
         .task {
-            let args = ProcessInfo.processInfo.arguments
-            guard let i = args.firstIndex(of: "-quiverRoute"), i + 1 < args.count else { return }
-            let segments = args[i + 1].split(separator: "/").map(String.init)
+            guard let route = QuiverRoute.current else { return }
+            let segments = route.split(separator: "/").map(String.init)
             guard let index = segments.firstIndex(of: rootName), index + 1 < segments.count else { return }
             try? await Task.sleep(nanoseconds: 400_000_000)
             for segment in segments[(index + 1)...] {

@@ -12,6 +12,23 @@ const path = require("path");
 function withFakeXcrun(env, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "quiver-xcrun-"));
   fs.writeFileSync(path.join(dir, "xcrun"), `#!/bin/sh
+if [ "$2" = "get_app_container" ]; then echo "$FAKE_DATA"; exit 0; fi
+if [ "$2" = "terminate" ]; then exit 0; fi
+if [ "$2" = "launch" ] && [ "$6" = "-quiverBatch" ]; then
+  [ -n "$FAKE_NO_BATCH" ] && exec sleep 30
+  echo "-quiverStart $8" >> "$FAKE_DATA/launches"
+  n=0
+  while IFS= read -r route || [ -n "$route" ]; do
+    if [ $n -ge $8 ]; then
+      printf "QUIVER_START|%s\r\n" $n
+      [ "$n" = "$FAKE_CRASH_AT" ] && [ ! -f "$FAKE_DATA/crashed" ] && { touch "$FAKE_DATA/crashed"; exit 1; }
+      printf "QUIVER_READY|%s\r\n" $n
+      while [ ! -f "$FAKE_DATA/tmp/quiver-ack-$n" ]; do sleep 0.02; done
+    fi
+    n=$((n+1))
+  done < "$FAKE_DATA/tmp/quiver-routes.txt"
+  echo "QUIVER_DONE"; exec sleep 30
+fi
 if [ "$2" = "launch" ]; then
   case "$FAKE_LAUNCH" in
     ready) echo "starting"; echo "QUIVER_READY"; exec sleep 30 ;;
@@ -31,22 +48,36 @@ fi
   return Promise.resolve().then(() => fn(dir)).finally(done);
 }
 
-const { launchWithConsole, screenshotWhenStill } = require("../src/swift-spike-runner");
+const { launchWithConsole, screenshotWhenStill, captureBatch } = require("../src/swift-spike-runner");
+
+// Jobs as the runner makes them, and a record/shoot pair that notes what
+// happened instead of touching the simulator.
+function batchJobs(n) {
+  return Array.from({ length: n }, (_, i) => ({ node: { id: `S${i}` }, nodeId: `S${i}`, route: `r${i}/S${i}`, deep: false }));
+}
+function batchSpies() {
+  const shots = [];
+  return {
+    shots,
+    shoot: async (job, ready) => ({ ok: true, shots: 1, ready }),
+    record: (job, shot, ready) => shots.push(`${job.nodeId}:${ready}`),
+  };
+}
 
 test("launch: ready when the app prints QUIVER_READY", () =>
   withFakeXcrun({ FAKE_LAUNCH: "ready" }, async () => {
-    const l = launchWithConsole("udid", "app", "profile");
+    const l = launchWithConsole("udid", "app", ["-quiverRoute", "profile"]);
     assert.equal(await l.waitForReady(5000), "ready");
     l.stop();
   }));
 
 test("launch: timeout when it never does, exited when the launch fails", () =>
   withFakeXcrun({ FAKE_LAUNCH: "silent" }, async () => {
-    const l = launchWithConsole("udid", "app", "profile");
+    const l = launchWithConsole("udid", "app", ["-quiverRoute", "profile"]);
     assert.equal(await l.waitForReady(300), "timeout");
     l.stop();
     process.env.FAKE_LAUNCH = "fail";
-    const f = launchWithConsole("udid", "app", "profile");
+    const f = launchWithConsole("udid", "app", ["-quiverRoute", "profile"]);
     assert.equal(await f.waitForReady(5000), "exited");
     assert.match(f.output(), /no such app/);
   }));
@@ -86,14 +117,15 @@ test("generated Swift prints the ready line after each kind of last step", () =>
   )(require("module").createRequire(path.join(__dirname, "../src/swift-injector.js")), m, m.exports);
   const g = m.exports.g;
   const host = g.generateTaskCode([{ routeKey: "profile", caseExpr: ".profile" }], new Set(["A"]), "Dest");
-  const READY = /Task \{ @MainActor in .*animationKeys\(\).*print\("QUIVER_READY"\); fflush\(stdout\) \}/;
-  assert.match(host, /guard let level1 else \{ Task \{ @MainActor in .*\}; return \}/);
-  assert.match(host, /if pushed == segments\.count \{ Task \{ @MainActor in/);
-  assert.match(host, READY);
+  assert.match(host, /guard let level1 else \{ QuiverRoute\.signalReady\(\); return \}/);
+  assert.match(host, /if pushed == segments\.count \{ QuiverRoute\.signalReady\(\) \}/);
   const sheet = g.generateSheetTriggerTask("P", [{ kind: "bool", stateVar: "show", routeSegment: "S", routeFull: "p/S" }]);
-  assert.match(sheet, /show = true; if segments\.last == "S" \{ Task \{ @MainActor in/);
-  assert.match(g.generateSubHostTaskCode("Sub", new Set(["X"]), "path"), /path\.append\(segment\)\n\s+\}\n\s+Task \{ @MainActor in/);
-  assert.match(g.DEEP_FLOW_STACK_STRUCT, /quiverPath\.append\(segment\)\n\s+\}\n\s+Task \{ @MainActor in/);
+  assert.match(sheet, /show = true; if segments\.last == "S" \{ QuiverRoute\.signalReady\(\) \}/);
+  assert.match(g.generateSubHostTaskCode("Sub", new Set(["X"]), "path"), /path\.append\(segment\)\n\s+\}\n\s+QuiverRoute\.signalReady\(\)/);
+  assert.match(g.DEEP_FLOW_STACK_STRUCT, /quiverPath\.append\(segment\)\n\s+\}\n\s+QuiverRoute\.signalReady\(\)/);
+  for (const code of [sheet, g.generateSubHostTaskCode("Sub", new Set(["X"]), "path"), g.DEEP_FLOW_STACK_STRUCT]) {
+    assert.match(code, /guard let route = QuiverRoute\.current else \{ return \}/);
+  }
 });
 
 test("generated Android test waits for a still frame, not a fixed sleep", () => {
@@ -103,4 +135,58 @@ test("generated Android test waits for a still frame, not a fixed sleep", () => 
   assert.match(kt, /val bitmap = captureWhenStill\(\)/);
   assert.match(kt, /current\.sameAs\(previous\)/);
   assert.match(kt, /import android\.os\.SystemClock/);
+});
+
+test("batch: one launch captures every route in order, acknowledging each", () =>
+  withFakeXcrun({}, async (dir) => {
+    process.env.FAKE_DATA = dir;
+    const jobs = batchJobs(4);
+    const spy = batchSpies();
+    const left = await captureBatch({ udid: "u", bundleId: "b", jobs, readyTimeoutMs: 3000, ...spy });
+    assert.deepEqual(left, []);
+    assert.deepEqual(spy.shots, ["S0:ready", "S1:ready", "S2:ready", "S3:ready"]);
+    assert.equal(fs.readFileSync(path.join(dir, "tmp/quiver-routes.txt"), "utf-8"), "r0/S0\nr1/S1\nr2/S2\nr3/S3");
+    assert.equal(fs.readFileSync(path.join(dir, "launches"), "utf-8"), "-quiverStart 0\n");
+  }));
+
+test("batch: a crash marks that route failed and relaunches from the next", () =>
+  withFakeXcrun({ FAKE_CRASH_AT: "1" }, async (dir) => {
+    process.env.FAKE_DATA = dir;
+    const jobs = batchJobs(3);
+    const spy = batchSpies();
+    const warn = console.warn; console.warn = () => {};
+    try {
+      assert.deepEqual(await captureBatch({ udid: "u", bundleId: "b", jobs, readyTimeoutMs: 3000, ...spy }), []);
+    } finally { console.warn = warn; }
+    assert.deepEqual(spy.shots, ["S0:ready", "S2:ready"]);
+    assert.equal(jobs[1].node.captureStatus, "failed");
+    assert.equal(jobs[1].node.captureReason, "launch-failed");
+    assert.equal(fs.readFileSync(path.join(dir, "launches"), "utf-8"), "-quiverStart 0\n-quiverStart 2\n");
+  }));
+
+test("batch: if batch mode never starts, every route is handed back", () =>
+  withFakeXcrun({ FAKE_NO_BATCH: "1" }, async (dir) => {
+    process.env.FAKE_DATA = dir;
+    const jobs = batchJobs(2);
+    const spy = batchSpies();
+    const left = await captureBatch({ udid: "u", bundleId: "b", jobs, readyTimeoutMs: 1000, startTimeoutMs: 300, ...spy });
+    assert.equal(left.length, 2);
+    assert.deepEqual(spy.shots, []);
+  }));
+
+test("generated Swift: QuiverRoute holds the route and runs the batch", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../src/swift-injector.js"), "utf-8");
+  const m = { exports: {} };
+  new Function("require", "module", "exports", "__filename", "__dirname",
+    `${src}\nmodule.exports.g = { generateTaskCode, QUIVER_ROUTE_STATE };`,
+  )(require("module").createRequire(path.join(__dirname, "../src/swift-injector.js")), m, m.exports);
+  const { generateTaskCode, QUIVER_ROUTE_STATE } = m.exports.g;
+  const host = generateTaskCode([{ routeKey: "profile", caseExpr: ".profile" }], new Set(["A"]), "Dest");
+  assert.match(host, /if QuiverRoute\.isBatch \{\n\s+await QuiverRoute\.runBatch\(navigate: quiverNavigate\)/);
+  assert.ok(!host.includes("ProcessInfo"), "the route comes from QuiverRoute");
+  assert.match(QUIVER_ROUTE_STATE, /print\("QUIVER_READY\|\\\(i\)"\)/);
+  assert.match(QUIVER_ROUTE_STATE, /print\("QUIVER_START\|\\\(n\)"\)/);
+  assert.match(QUIVER_ROUTE_STATE, /appendingPathComponent\("quiver-ack-\\\(n\)"\)/);
+  assert.ok(!QUIVER_ROUTE_STATE.includes("setAnimationsEnabled"), "animations stay on");
+  assert.ok(!QUIVER_ROUTE_STATE.includes("dismiss("), "no UIKit dismiss");
 });

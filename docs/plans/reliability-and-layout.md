@@ -648,6 +648,20 @@ The iOS readiness signal is still what step 2 needs. With one launch for all rou
 
 Tests: `test/readiness.test.js` (7 tests). It runs the host code against a fake `xcrun` on PATH, and checks the generated Swift and Kotlin. 271 tests: 264 pass, 7 known gaps, 0 fail.
 
+**5.2 iOS: one launch for all routes (2026-12-09).** The injected code now reads the route from a shared `QuiverRoute` type, added once to the host view's file, instead of each task parsing the launch arguments. With `-quiverRoute <route>` it works as before. With `-quiverBatch`, the host writes the routes to `quiver-routes.txt` in the app's `tmp` folder (found with `simctl get_app_container`) and launches once. For each route the app prints `QUIVER_START|<i>`, replaces the navigation path with the route's in one go, and prints `QUIVER_READY|<i>` once the screen is still. The host takes the screenshot and creates `quiver-ack-<i>` in the same folder, and the app moves on. If the app crashes or stalls on a route, that route is marked failed and the app is relaunched from the next one, up to 5 times. If batch mode never starts, for example with code injected by an older Quiver, every route goes through one launch each. `batch: false` turns it off.
+
+Not every route is batched. The first two simulator runs showed why:
+
+- *Sheets and covers.* Resetting the navigation path doesn't close a sheet, and dismissing it from UIKit (`dismiss(animated:)`) left SwiftUI's state out of step, so later screens came out wrong. Routes that open a sheet or cover, or carry on inside one (14 on this prototype), get a launch of their own.
+- *The home route and going back to it.* Popping to the root between routes looked like the user returning home. The prototype reacts to that, by moving its story on and resetting the path, and most later screenshots showed Home. Now the app goes straight from one route's path to the next without passing through the root, and the home route gets a launch of its own.
+- Turning animations off (`UIView.setAnimationsEnabled(false)`) was tried and dropped. It made no difference to speed once the two problems above were fixed.
+
+Warm run on the iOS prototype, 52 routes: 37 in one launch and 15 with a launch each. Capture went from 126.4s to 81.3s (a 36% saving), and the whole run from about 136s to 91.4s. Coverage is unchanged at 40 of 119 with no failures. Every route signalled ready. Against the 5.1 screenshots, 14 differ by more than a small area, all from content that changes by itself: the clock time the app shows, the story state on Home (whether the video invite has arrived yet), and message times.
+
+The batched routes take about 1.2 seconds each, against 2.3 for a launch each, so the separate launches are now nearly half the capture time. Closing sheets properly from the injected code (resetting the sheet's own state, which the sheet trigger already sets) would let those 14 routes join the batch too. That's left as a follow-up.
+
+Tests: 4 more in `test/readiness.test.js`. Three run the batch against the fake `xcrun`, which now acts like the app: a full run, a crash mid-run with the relaunch, and batch mode never starting. One checks the generated Swift. 275 tests: 268 pass, 7 known gaps, 0 fail.
+
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 
 ## Phase 6: clean-up from the code review
