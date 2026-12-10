@@ -208,6 +208,14 @@ program
     "--clear-web-cache",
     "Wipe the web-jumpoff cache directory before crawling, then continue",
   )
+  .option(
+    "--no-screen-cache",
+    "iOS and Android: capture every screen afresh this run, without reusing cached screenshots of unchanged screens",
+  )
+  .option(
+    "--clear-screen-cache",
+    "iOS and Android: delete the cached screenshots before capturing, then continue",
+  )
   .action(async (prototypePath, options) => {
     const resolvedPath = path.resolve(prototypePath);
     const prototypeDirName = path.basename(resolvedPath);
@@ -425,6 +433,20 @@ program
     }
     if (process.argv.includes("--no-web-cache")) {
       config.webJumpoffs.cache.enabled = false;
+    }
+
+    // Native screenshot cache (src/screen-cache.js), read by the iOS and
+    // Android capture paths.
+    if (process.argv.includes("--clear-screen-cache")) {
+      try {
+        require("../src/screen-cache").clearCache();
+        console.log("   Cleared the screenshot cache");
+      } catch (err) {
+        console.warn(`   Warning: failed to clear the screenshot cache: ${err.message}`);
+      }
+    }
+    if (process.argv.includes("--no-screen-cache")) {
+      process.env.QUIVER_NO_SCREEN_CACHE = "1";
     }
 
     // Handle --list-scenarios

@@ -76,6 +76,8 @@ npx quiver /path/to/prototype --scenario clinic-workflow --serve --port 3000
 | `--no-web-jumpoffs` | — | Force-disable web jump-off crawling for this run |
 | `--no-web-cache` | — | Skip the per-page web-jumpoff cache for this run (forces a fresh crawl). Cache on disk is preserved |
 | `--clear-web-cache` | — | Wipe the web-jumpoff cache directory before crawling, then continue |
+| `--no-screen-cache` | — | iOS and Android: capture every screen afresh this run instead of reusing cached screenshots of unchanged screens. The cache on disk is kept |
+| `--clear-screen-cache` | — | iOS and Android: delete the cached screenshots before capturing, then continue |
 | `--no-open` | — | Don't automatically open the viewer in a browser |
 | `--serve` | — | After generation, start the local server (positions + hidden state persistence) and keep it running. Opens the served URL unless `--no-open` is set. Press Ctrl-C to stop |
 | `--port` | `3000` (or `$PORT`) | Port for the local server when `--serve` is set. No effect otherwise — for the prototype kit's own port use `-p` / `--prototype-port` |

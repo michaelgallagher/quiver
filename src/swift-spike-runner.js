@@ -24,6 +24,7 @@ const {
   injectQuiverRouteHandler,
 } = require("./swift-injector");
 const { prepareBuildCopy, rebaseParsedViews } = require("./build-copy");
+const { openScreenCache } = require("./screen-cache");
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -50,6 +51,8 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     stillMaxMs = 3000,
     // One launch for all routes (Phase 5.2); false for one launch each.
     batch = true,
+    // Reuse cached screenshots of unchanged screens (Phase 5.4).
+    screenCache = true,
     overrides = {},
   } = options;
 
@@ -89,65 +92,19 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
     const simulator = findOrBootSimulator();
     console.log(`   Simulator: ${simulator.name} (${simulator.udid})`);
 
-    phase("build");
-    console.log("   Building app (no test target)...");
-    const buildResult = spawnSync(
-      "xcodebuild",
-      [
-        "build",
-        projectFlag,
-        xcodeProject,
-        "-scheme",
-        scheme,
-        "-destination",
-        `platform=iOS Simulator,id=${simulator.udid}`,
-        "-derivedDataPath",
-        derivedDataPath,
-        "-quiet",
-      ],
-      {
-        cwd: buildRoot,
-        timeout: 300_000,
-        encoding: "utf-8",
-        env: { ...process.env, DEVELOPER_DIR: findDeveloperDir() },
-      },
-    );
-
-    if (buildResult.status !== 0) {
-      const out = [buildResult.stdout, buildResult.stderr].filter(Boolean).join("\n");
-      throw new Error(`xcodebuild build failed:\n${work.toOriginal(formatBuildError(out))}`);
-    }
-
-    // 4. Find the built .app and extract bundle ID
-    const appPath = findBuiltApp(derivedDataPath);
-    const bundleId = extractBundleId(appPath);
-    console.log(`   Bundle ID: ${bundleId}`);
-
-    // 5. Install
-    phase("install");
-    run("xcrun", ["simctl", "install", simulator.udid, appPath]);
-    console.log("   App installed");
-
-    // 6. Screenshot loop
-    const totalRoutes = routePlan.allRoutes.length;
-    phase("capture");
-    console.log(`   Capturing ${totalRoutes} routes...`);
-    const notReady = [];
-    const waits = [];
-
     // Deep-flow steps wait for the cover to open, then push: give them longer.
     const deepFlowRoutes = new Set(
       (routePlan.deepFlowHosts || []).flatMap((h) => h.steps.map((s) => s.route)),
     );
     if (deepFlowRoutes.size > 0) {
-      console.log(`   ${deepFlowRoutes.size} of them are steps inside sheets or covers`);
+      console.log(`   ${deepFlowRoutes.size} route(s) are steps inside sheets or covers`);
     }
 
-    const jobs = [];
+    const allJobs = [];
     for (const { route, nodeId } of routePlan.allRoutes) {
       const node = graph.nodes.find((n) => n.id === nodeId);
       if (!node) continue;
-      jobs.push({
+      allJobs.push({
         node,
         nodeId,
         // Apply override if present
@@ -156,82 +113,164 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
       });
     }
 
-    // Keep a screenshot (or the failure) for one job.
-    function record(job, shot, ready, readyMs, stillMs) {
-      if (ready === "timeout") notReady.push(job.route);
-      waits.push({ route: job.route, readyMs, stillMs, shots: shot.shots });
-      if (shot.ok) {
-        job.node.screenshot = `screenshots/${sanitize(job.nodeId)}.png`;
-        markCaptured(job.node);
-        captured++;
-      } else {
-        console.warn(`   ⚠️  Screenshot failed for route "${job.route}"`);
-        markFailed(job.node, "screenshot-failed", shot.error);
+    // Screens whose screenshot is in the cache (src/screen-cache.js) aren't
+    // captured again. If they all are, there's nothing to build.
+    const cache = openScreenCache({
+      enabled: screenCache,
+      platform: "ios",
+      prototypePath,
+      screenFiles: graph.nodes.map((n) => n.filePath),
+      device: iosDeviceInfo(simulator),
+      outputDir,
+    });
+    const routeFiles = routeFilesFor(graph, routePlan);
+    const jobs = [];
+    for (const job of allJobs) {
+      if (cache) {
+        job.cacheKey = cache.keyFor(routeFiles(job), job.route);
+        const hit = cache.lookup(job.cacheKey);
+        if (hit) {
+          fs.copyFileSync(hit, path.join(screenshotsDir, `${sanitize(job.nodeId)}.png`));
+          job.node.screenshot = `screenshots/${sanitize(job.nodeId)}.png`;
+          markCaptured(job.node);
+          captured++;
+          continue;
+        }
       }
+      jobs.push(job);
     }
-    const destFor = (job) => path.join(screenshotsDir, `${sanitize(job.nodeId)}.png`);
-    // The app only signals once its animations have finished, so then one
-    // screenshot is enough (each costs about half a second). Without the
-    // signal, wait the old fixed time and then for a still screen.
-    const shoot = (job, ready, waitedMs) => ready === "ready"
-      ? screenshotWhenStill(simulator.udid, destFor(job), { maxWaitMs: 0 })
-      : screenshotWhenStill(simulator.udid, destFor(job), { minWaitMs: Math.max(0, settleMs - waitedMs), maxWaitMs: stillMaxMs });
-
-    // One launch for every route (QuiverRoute.runBatch in the injected code).
-    // Whatever it doesn't reach goes through one launch per route below.
-    // Only routes made of pushes are batched. One that opens a sheet or
-    // cover, or goes on inside one, gets a launch of its own: resetting the
-    // navigation path doesn't reliably close a sheet, and what's left open
-    // breaks the routes after it.
-    const modalPrefixes = routePlan.sheetRoutes.map((r) => r.route);
-    // The home route is the empty path, which a prototype may react to (by
-    // moving a story on, say), so it gets a launch of its own too.
-    const opensModal = (job) => job.route === "home" ||
-      modalPrefixes.some((m) => job.route === m || job.route.startsWith(m + "/"));
-    let remaining = jobs;
-    if (batch && jobs.length > 0) {
-      const pushJobs = jobs.filter((j) => !opensModal(j));
-      const left = pushJobs.length > 0
-        ? await captureBatch({ udid: simulator.udid, bundleId, jobs: pushJobs, readyTimeoutMs, shoot, record })
-        : [];
-      remaining = [...left, ...jobs.filter(opensModal)];
-      console.log(`   ${pushJobs.length - left.length} route(s) in one launch, ${remaining.length} with a launch each (home, and routes that open a sheet or cover)`);
+    if (cache) {
+      console.log(`   ${cache.stats.hits} of ${allJobs.length} screenshot(s) from the cache${jobs.length === 0 ? ": nothing to build" : ""}`);
     }
 
-    for (const job of remaining) {
-      // Terminate any running instance
-      spawnSync("xcrun", ["simctl", "terminate", simulator.udid, bundleId], {
-        encoding: "utf-8",
-      });
+    let bundleId = null;
+    if (jobs.length > 0) {
+      phase("build");
+      console.log("   Building app (no test target)...");
+      const buildResult = spawnSync(
+        "xcodebuild",
+        [
+          "build",
+          projectFlag,
+          xcodeProject,
+          "-scheme",
+          scheme,
+          "-destination",
+          `platform=iOS Simulator,id=${simulator.udid}`,
+          "-derivedDataPath",
+          derivedDataPath,
+          "-quiet",
+        ],
+        {
+          cwd: buildRoot,
+          timeout: 300_000,
+          encoding: "utf-8",
+          env: { ...process.env, DEVELOPER_DIR: findDeveloperDir() },
+        },
+      );
 
-      // Launch with the route, streaming the app's stdout, and wait for the
-      // injected code to print QUIVER_READY after its last navigation step.
-      const t0 = Date.now();
-      const launch = launchWithConsole(simulator.udid, bundleId, ["-quiverRoute", job.route]);
-      const ready = await launch.waitForReady(readyTimeoutMs + (job.deep ? 1500 : 0));
-      const t1 = Date.now();
-      if (ready === "exited") {
-        const why = launch.output().slice(-500);
-        console.warn(`   ⚠️  Launch failed for route "${job.route}": ${why}`);
-        markFailed(job.node, "launch-failed", why);
+      if (buildResult.status !== 0) {
+        const out = [buildResult.stdout, buildResult.stderr].filter(Boolean).join("\n");
+        throw new Error(`xcodebuild build failed:\n${work.toOriginal(formatBuildError(out))}`);
+      }
+
+      // 4. Find the built .app and extract bundle ID
+      const appPath = findBuiltApp(derivedDataPath);
+      bundleId = extractBundleId(appPath);
+      console.log(`   Bundle ID: ${bundleId}`);
+
+      // 5. Install
+      phase("install");
+      run("xcrun", ["simctl", "install", simulator.udid, appPath]);
+      console.log("   App installed");
+
+      // 6. Screenshot loop
+      const totalRoutes = allJobs.length;
+      phase("capture");
+      console.log(`   Capturing ${jobs.length} routes...`);
+      const notReady = [];
+      const waits = [];
+
+
+
+      // Keep a screenshot (or the failure) for one job.
+      function record(job, shot, ready, readyMs, stillMs) {
+        if (ready === "timeout") notReady.push(job.route);
+        waits.push({ route: job.route, readyMs, stillMs, shots: shot.shots });
+        if (shot.ok) {
+          job.node.screenshot = `screenshots/${sanitize(job.nodeId)}.png`;
+          markCaptured(job.node);
+          captured++;
+          if (cache) cache.store(job.cacheKey, destFor(job));
+        } else {
+          console.warn(`   ⚠️  Screenshot failed for route "${job.route}"`);
+          markFailed(job.node, "screenshot-failed", shot.error);
+        }
+      }
+      const destFor = (job) => path.join(screenshotsDir, `${sanitize(job.nodeId)}.png`);
+      // The app only signals once its animations have finished, so then one
+      // screenshot is enough (each costs about half a second). Without the
+      // signal, wait the old fixed time and then for a still screen.
+      const shoot = (job, ready, waitedMs) => ready === "ready"
+        ? screenshotWhenStill(simulator.udid, destFor(job), { maxWaitMs: 0 })
+        : screenshotWhenStill(simulator.udid, destFor(job), { minWaitMs: Math.max(0, settleMs - waitedMs), maxWaitMs: stillMaxMs });
+
+      // One launch for every route (QuiverRoute.runBatch in the injected code).
+      // Whatever it doesn't reach goes through one launch per route below.
+      // Only routes made of pushes are batched. One that opens a sheet or
+      // cover, or goes on inside one, gets a launch of its own: resetting the
+      // navigation path doesn't reliably close a sheet, and what's left open
+      // breaks the routes after it.
+      const modalPrefixes = routePlan.sheetRoutes.map((r) => r.route);
+      // The home route is the empty path, which a prototype may react to (by
+      // moving a story on, say), so it gets a launch of its own too.
+      const opensModal = (job) => job.route === "home" ||
+        modalPrefixes.some((m) => job.route === m || job.route.startsWith(m + "/"));
+      let remaining = jobs;
+      if (batch && jobs.length > 0) {
+        const pushJobs = jobs.filter((j) => !opensModal(j));
+        const left = pushJobs.length > 0
+          ? await captureBatch({ udid: simulator.udid, bundleId, jobs: pushJobs, readyTimeoutMs, shoot, record })
+          : [];
+        remaining = [...left, ...jobs.filter(opensModal)];
+        console.log(`   ${pushJobs.length - left.length} route(s) in one launch, ${remaining.length} with a launch each (home, and routes that open a sheet or cover)`);
+      }
+
+      for (const job of remaining) {
+        // Terminate any running instance
+        spawnSync("xcrun", ["simctl", "terminate", simulator.udid, bundleId], {
+          encoding: "utf-8",
+        });
+
+        // Launch with the route, streaming the app's stdout, and wait for the
+        // injected code to print QUIVER_READY after its last navigation step.
+        const t0 = Date.now();
+        const launch = launchWithConsole(simulator.udid, bundleId, ["-quiverRoute", job.route]);
+        const ready = await launch.waitForReady(readyTimeoutMs + (job.deep ? 1500 : 0));
+        const t1 = Date.now();
+        if (ready === "exited") {
+          const why = launch.output().slice(-500);
+          console.warn(`   ⚠️  Launch failed for route "${job.route}": ${why}`);
+          markFailed(job.node, "launch-failed", why);
+          launch.stop();
+          continue;
+        }
+        const shot = await shoot(job, ready, t1 - t0);
         launch.stop();
-        continue;
+        record(job, shot, ready, t1 - t0, Date.now() - t1);
       }
-      const shot = await shoot(job, ready, t1 - t0);
-      launch.stop();
-      record(job, shot, ready, t1 - t0, Date.now() - t1);
-    }
 
-    console.log(`   Captured ${captured} of ${totalRoutes} routes`);
-    if (waits.length > 0) {
-      // Where the capture time goes, to tune the waits (Phase 5).
-      const avg = (k) => (waits.reduce((a, w) => a + w[k], 0) / waits.length / 1000).toFixed(2);
-      const slowest = [...waits].sort((a, b) => b.readyMs + b.stillMs - a.readyMs - a.stillMs).slice(0, 3)
-        .map((w) => `${w.route} ${((w.readyMs + w.stillMs) / 1000).toFixed(1)}s`).join(", ");
-      console.log(`   Per route, on average: ${avg("readyMs")}s to ready, ${avg("stillMs")}s to a still screen, ${(waits.reduce((a, w) => a + w.shots, 0) / waits.length).toFixed(1)} screenshots. Slowest: ${slowest}`);
-    }
-    if (notReady.length > 0) {
-      console.log(`   ${notReady.length} route(s) never signalled ready, so Quiver waited for the screen to stop changing instead: ${notReady.slice(0, 5).join(", ")}${notReady.length > 5 ? ", …" : ""}`);
+      console.log(`   Captured ${captured} of ${totalRoutes} routes`);
+      if (waits.length > 0) {
+        // Where the capture time goes, to tune the waits (Phase 5).
+        const avg = (k) => (waits.reduce((a, w) => a + w[k], 0) / waits.length / 1000).toFixed(2);
+        const slowest = [...waits].sort((a, b) => b.readyMs + b.stillMs - a.readyMs - a.stillMs).slice(0, 3)
+          .map((w) => `${w.route} ${((w.readyMs + w.stillMs) / 1000).toFixed(1)}s`).join(", ");
+        console.log(`   Per route, on average: ${avg("readyMs")}s to ready, ${avg("stillMs")}s to a still screen, ${(waits.reduce((a, w) => a + w.shots, 0) / waits.length).toFixed(1)} screenshots. Slowest: ${slowest}`);
+      }
+      if (notReady.length > 0) {
+        console.log(`   ${notReady.length} route(s) never signalled ready, so Quiver waited for the screen to stop changing instead: ${notReady.slice(0, 5).join(", ")}${notReady.length > 5 ? ", …" : ""}`);
+      }
     }
     phase("finish");
 
@@ -258,7 +297,7 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
 
     // 7. Uninstall
     try {
-      run("xcrun", ["simctl", "uninstall", simulator.udid, bundleId]);
+      if (bundleId) run("xcrun", ["simctl", "uninstall", simulator.udid, bundleId]);
     } catch {
       // non-fatal
     }
@@ -332,6 +371,46 @@ function launchWithConsole(udid, bundleId, appArgs) {
     },
     output: () => out,
     stop() { if (!exited) child.kill(); },
+  };
+}
+
+/**
+ * What about the simulator changes how a screen looks, for the screenshot
+ * cache: the device type, the iOS version, light or dark, and text size.
+ */
+function iosDeviceInfo(simulator) {
+  const ui = (what) => {
+    const r = spawnSync("xcrun", ["simctl", "ui", simulator.udid, what], { encoding: "utf-8", timeout: 10_000 });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  return {
+    model: simulator.deviceTypeIdentifier || simulator.name,
+    runtime: simulator.runtime || null,
+    appearance: ui("appearance"),
+    contentSize: ui("content_size"),
+  };
+}
+
+/**
+ * For the screenshot cache: a job's screen's source file, and those of the
+ * screens on its route (a pushed screen shows its parent's title in the back
+ * button, say). Route prefixes are looked up in the route plan.
+ */
+function routeFilesFor(graph, routePlan) {
+  const fileOf = new Map(graph.nodes.map((n) => [n.id, n.filePath]));
+  const nodeOfRoute = new Map();
+  for (const r of [...routePlan.allRoutes, ...(routePlan.sheetRoutes || [])]) {
+    if (!nodeOfRoute.has(r.route)) nodeOfRoute.set(r.route, r.nodeId);
+  }
+  return (job) => {
+    const files = [fileOf.get(job.nodeId)];
+    const segments = job.route.split("/");
+    for (let i = 1; i < segments.length; i++) {
+      const prefix = segments.slice(0, i).join("/");
+      const id = nodeOfRoute.get(prefix) || segments[i - 1];
+      files.push(fileOf.get(id));
+    }
+    return files.filter(Boolean);
   };
 }
 
@@ -529,19 +608,19 @@ function findOrBootSimulator() {
     .sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }));
 
   // Prefer already-booted iPhone
-  for (const [, list] of iosRuntimes) {
+  for (const [runtime, list] of iosRuntimes) {
     const booted = list.find((d) => d.state === "Booted" && d.name.includes("iPhone") && d.isAvailable);
-    if (booted) return booted;
+    if (booted) return { ...booted, runtime };
   }
 
   // Boot the newest available iPhone
-  for (const [, list] of iosRuntimes) {
+  for (const [runtime, list] of iosRuntimes) {
     const available = list.find((d) => d.name.includes("iPhone") && d.isAvailable);
     if (available) {
       console.log(`   Booting simulator ${available.name}...`);
       spawnSync("xcrun", ["simctl", "boot", available.udid], { encoding: "utf-8", timeout: 60_000 });
       spawnSync("xcrun", ["simctl", "bootstatus", available.udid, "-b"], { encoding: "utf-8", timeout: 120_000 });
-      return { ...available, state: "Booted" };
+      return { ...available, runtime, state: "Booted" };
     }
   }
 
@@ -573,6 +652,7 @@ function extractBundleId(appPath) {
 
 module.exports = {
   launchWithConsole,
+  routeFilesFor,
   captureBatch,
   screenshotWhenStill,
   crawlAndScreenshotIosFast,

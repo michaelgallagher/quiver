@@ -28,6 +28,21 @@ Quiver builds in your prototype's own folder instead, as it used to, and says so
 
 In those cases the injected code is removed again at the end of the run, including on Ctrl-C.
 
+## Screenshots of unchanged screens are reused
+
+Each captured screenshot is cached in `~/.cache/quiver/native-screens/` (under `$XDG_CACHE_HOME` if that's set) for 24 hours. The next run reuses it if nothing that could change the screen has changed:
+
+- the screen's own source file;
+- the files of the screens it uses, and on iOS those of the screens above it on its route;
+- any other file in the project, such as models, sample data, shared components, assets and build files. Editing one of these recaptures every screen, because Quiver can't tell which screens use it. Markdown files, `scenarios/` and Quiver's own output don't count;
+- the device or simulator, its OS version, screen size, text size and light or dark mode;
+- the route, including any override in the config;
+- Quiver's own capture code, so a new version of Quiver recaptures everything.
+
+If every screen is cached, Quiver doesn't build or launch the app at all. Otherwise it builds as usual and captures only the screens that changed.
+
+Screenshots expire after 24 hours because prototypes often show dates worked out from today. Use `--no-screen-cache` to recapture everything once, or `--clear-screen-cache` to delete the cache. Recapture too if the prototype loads content from outside its own files, such as a server, since Quiver can't see that change.
+
 ## Recording a real session (`--record`)
 
 > **Status: experimental — first working version on the `native-recorder` branch.** The iOS sibling of the [Android recorder](android-support.md#recording-a-real-session---record); same host↔device design, same output. Has known rough edges (below and [`plans/native-recorder.md`](plans/native-recorder.md)).

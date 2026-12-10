@@ -5,6 +5,7 @@ const fs = require("fs");
 const { generateAndroidTest, planAndroidTests, sanitizeFilename } = require("./android-test-generator");
 const { markCaptured, markFailed, markUnreachable } = require("./capture-status");
 const { prepareBuildCopy, isInside } = require("./build-copy");
+const { openScreenCache } = require("./screen-cache");
 
 // ---------------------------------------------------------------------------
 // Main entry point
@@ -49,17 +50,50 @@ async function crawlAndScreenshotAndroid(graph, options) {
   const device = findDevice();
   console.log(`   Device: ${device}`);
 
-  // 4. Generate test source
+  // 4. Screens whose screenshot is in the cache (src/screen-cache.js) aren't
+  //    captured again; they're copied into the output now, and step 12 picks
+  //    them up with the rest. If they all are, there's nothing to build.
+  const screenshotsDir = path.join(outputDir, "screenshots");
+  fs.mkdirSync(screenshotsDir, { recursive: true });
+  const plan = planAndroidTests(graph, overrides || {});
+  const cache = openScreenCache({
+    enabled: options.screenCache !== false,
+    platform: "android",
+    prototypePath,
+    screenFiles: graph.nodes.map((n) => n.filePath),
+    device: androidDeviceInfo(device),
+    outputDir,
+  });
+  const fileOf = new Map(graph.nodes.map((n) => [n.id, n.filePath]));
+  const cacheKeys = new Map();
+  const toCapture = new Set();
+  for (const t of plan.tests) {
+    if (!cache) { toCapture.add(t.id); continue; }
+    const key = cache.keyFor([fileOf.get(t.id)].filter(Boolean), t.route);
+    cacheKeys.set(t.id, key);
+    const hit = cache.lookup(key);
+    if (hit) fs.copyFileSync(hit, path.join(screenshotsDir, `${sanitizeFilename(t.id)}.png`));
+    else toCapture.add(t.id);
+  }
+  if (cache) {
+    console.log(`   ${cache.stats.hits} of ${plan.tests.length} screenshot(s) from the cache${toCapture.size === 0 && plan.tests.length > 0 ? ": nothing to build" : ""}`);
+  }
+  if (plan.tests.length === 0) {
+    console.log("   No navigable screens found — skipping screenshots");
+    return graph;
+  }
+  if (toCapture.size === 0) {
+    attachScreenshots(graph, plan, screenshotsDir);
+    return graph;
+  }
+
   const testContent = generateAndroidTest(
     graph,
     metadata.packageName,
     metadata.mainActivityClass,
     overrides || {},
+    { only: toCapture },
   );
-  if (!testContent) {
-    console.log("   No navigable screens found — skipping screenshots");
-    return graph;
-  }
 
   const methodCount = (testContent.match(/@Test/g) || []).length;
   console.log(`   Generated ${methodCount} screenshot tests`);
@@ -131,8 +165,6 @@ async function crawlAndScreenshotAndroid(graph, options) {
     }
 
     // 11. Pull screenshots off the device before uninstall wipes them
-    const screenshotsDir = path.join(outputDir, "screenshots");
-    fs.mkdirSync(screenshotsDir, { recursive: true });
     phase("finish");
     const deviceDir = `/sdcard/Android/data/${metadata.applicationId}/cache/flow-map/`;
     spawnSync("adb", ["-s", device, "pull", deviceDir, screenshotsDir], {
@@ -148,35 +180,15 @@ async function crawlAndScreenshotAndroid(graph, options) {
       fs.rmdirSync(pulledDir);
     }
 
-    // 12. Attach to graph nodes, and record why each missing screen is
-    // missing: skipped when the test was written, or no screenshot came back.
-    const plan = planAndroidTests(graph, overrides || {});
-    const tested = new Set(plan.tests.map((t) => t.id));
-    const guessedBy = new Map(plan.tests.filter((t) => t.guessed).map((t) => [t.id, t]));
-    const skippedBy = new Map(plan.skipped.map((s) => [s.id, s]));
-    for (const node of graph.nodes) {
-      if (node.type !== "screen") continue;
-      const filename = `${sanitizeFilename(node.id)}.png`;
-      const filePath = path.join(screenshotsDir, filename);
-      if (fs.existsSync(filePath)) {
-        node.screenshot = `screenshots/${filename}`;
-        if (guessedBy.has(node.id)) {
-          // Captured, but on a made-up ID: the screen may show no record or
-          // the wrong one. Set a real one with overrides.<id>.params.
-          const t = guessedBy.get(node.id);
-          markCaptured(node, "guessed-params",
-            `${t.guessed.map((g) => `${g.name} = ${g.value}`).join(", ")} (route ${t.route})`);
-        } else {
-          markCaptured(node);
-        }
-        captured++;
-      } else if (skippedBy.has(node.id)) {
-        markUnreachable(node, skippedBy.get(node.id).code, skippedBy.get(node.id).reason);
-      } else if (tested.has(node.id)) {
-        markFailed(node, "not-captured-on-device");
+    // 12. Keep the new screenshots in the cache, then attach them all.
+    if (cache) {
+      for (const id of toCapture) {
+        const png = path.join(screenshotsDir, `${sanitizeFilename(id)}.png`);
+        if (fs.existsSync(png)) cache.store(cacheKeys.get(id), png);
       }
     }
-    console.log(`   Captured ${captured} of ${methodCount} screens`);
+    captured = attachScreenshots(graph, plan, screenshotsDir);
+    console.log(`   Captured ${captured} of ${plan.tests.length} screens`);
   } finally {
     // 13. Uninstall (best-effort) — by applicationId, which is what's installed
     try { adb(device, "uninstall", `${metadata.applicationId}.test`); } catch {}
@@ -200,6 +212,62 @@ async function crawlAndScreenshotAndroid(graph, options) {
   }
 
   return graph;
+}
+
+/**
+ * Attach screenshots to graph nodes, and record why each missing screen is
+ * missing: skipped when the test was written, or no screenshot came back.
+ * Returns how many screens have a screenshot.
+ */
+function attachScreenshots(graph, plan, screenshotsDir) {
+  let captured = 0;
+  const tested = new Set(plan.tests.map((t) => t.id));
+  const guessedBy = new Map(plan.tests.filter((t) => t.guessed).map((t) => [t.id, t]));
+  const skippedBy = new Map(plan.skipped.map((s) => [s.id, s]));
+  for (const node of graph.nodes) {
+    if (node.type !== "screen") continue;
+    const filename = `${sanitizeFilename(node.id)}.png`;
+    const filePath = path.join(screenshotsDir, filename);
+    if (fs.existsSync(filePath)) {
+      node.screenshot = `screenshots/${filename}`;
+      if (guessedBy.has(node.id)) {
+        // Captured, but on a made-up ID: the screen may show no record or
+        // the wrong one. Set a real one with overrides.<id>.params.
+        const t = guessedBy.get(node.id);
+        markCaptured(node, "guessed-params",
+          `${t.guessed.map((g) => `${g.name} = ${g.value}`).join(", ")} (route ${t.route})`);
+      } else {
+        markCaptured(node);
+      }
+      captured++;
+    } else if (skippedBy.has(node.id)) {
+      markUnreachable(node, skippedBy.get(node.id).code, skippedBy.get(node.id).reason);
+    } else if (tested.has(node.id)) {
+      markFailed(node, "not-captured-on-device");
+    }
+  }
+  return captured;
+}
+
+/**
+ * What about the device changes how a screen looks, for the screenshot
+ * cache: model, Android version, screen size and density, font scale and
+ * dark mode.
+ */
+function androidDeviceInfo(device) {
+  const sh = (cmd) => {
+    const r = spawnSync("adb", ["-s", device, "shell", cmd], { encoding: "utf-8", timeout: 10_000 });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  return {
+    model: sh("getprop ro.product.model"),
+    release: sh("getprop ro.build.version.release"),
+    sdk: sh("getprop ro.build.version.sdk"),
+    size: sh("wm size"),
+    density: sh("wm density"),
+    fontScale: sh("settings get system font_scale"),
+    night: sh("cmd uimode night"),
+  };
 }
 
 // ---------------------------------------------------------------------------

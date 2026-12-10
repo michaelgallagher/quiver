@@ -692,6 +692,29 @@ The second runs match the in-place warm builds (8.2–8.7s on iOS, 0.6s on Andro
 
 Tests: `test/build-copy.test.js` (5 tests). 280 tests: 273 pass, 7 known gaps, 0 fail.
 
+**5.4 Screenshot cache (2026-12-10).** `src/screen-cache.js` caches each captured native screenshot, and the iOS fast path and Android capture reuse it when nothing that could change the screen has changed. Keying on the screen's own file alone wasn't safe, because screens are built from shared code. The key covers:
+
+- the screen's source file;
+- the files of the screens it uses (its file mentions a type or function another screen's file declares, followed by `(` or `{`), followed transitively, and on iOS those of the screens above it on its route;
+- one hash of every other project file. Editing a model, sample data, a shared component, an asset or a build file recaptures every screen. Markdown, `scenarios/`, tests and Quiver's own output are left out;
+- the device: model and OS version, plus appearance and text size on iOS, and screen size, density, font scale and dark mode on Android;
+- the route, including overrides;
+- a hash of Quiver's own capture code for that platform, instead of a version number to remember to bump.
+
+Entries last 24 hours, like the web jump-off cache, because prototypes often show dates worked out from today. Only captured screens are stored. Android's guessed-ID warnings are worked out from the route plan each run, so they stay on the map. Lookups happen before the build: if every screen hits, Quiver skips build, install and capture. Otherwise iOS captures only the missed routes, and Android generates tests only for the missed screens. `--no-screen-cache` and `--clear-screen-cache` turn it off for a run and delete it. Hashing takes 0.1–0.2 seconds per run on the two prototypes.
+
+Runs on both prototypes: a run that fills the cache, a run with everything cached, then a run after deleting 5 entries from the cache (rather than editing the prototype):
+
+| | iOS | Android |
+|---|---|---|
+| Fill the cache | 93.6s | 32.7s |
+| All cached | 1.5s | 0.5s |
+| 5 entries deleted | 22.2s (5 routes captured) | 9.0s (5 tests) |
+
+Coverage was the same in every run: iOS 40 of 119, Android 38 of 49 with 4 guessed IDs. All cached screenshots were byte-identical to the first run's. On Android the 5 recaptured screens were identical too. On iOS 3 of the 5 were, and 2 differed only in the shading of the home indicator. On iOS the 1.5 seconds with everything cached is mostly the build-copy sync and injection, which run before the lookup because the route plan comes from the injector.
+
+Tests: `test/screen-cache.test.js` (7 tests). 287 tests: 280 pass, 7 known gaps, 0 fail.
+
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 
 ## Phase 6: clean-up from the code review

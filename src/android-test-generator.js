@@ -95,8 +95,11 @@ function planAndroidTests(graph, overrides = {}) {
   return { tests, skipped };
 }
 
-function generateAndroidTest(graph, packageName, mainActivityClass, overrides = {}) {
-  const { tests, skipped } = planAndroidTests(graph, overrides);
+function generateAndroidTest(graph, packageName, mainActivityClass, overrides = {}, { only } = {}) {
+  const plan = planAndroidTests(graph, overrides);
+  const skipped = plan.skipped;
+  // only: the ids to write tests for (the rest come from the screenshot cache).
+  const tests = only ? plan.tests.filter((t) => only.has(t.id)) : plan.tests;
   if (tests.length === 0) return null;
 
   return renderTestFile({
