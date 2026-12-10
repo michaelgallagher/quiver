@@ -760,7 +760,7 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 - ~~**Verify the iOS recorder on the Simulator.**~~ Done 2026-12-10, see 6.4 below.
 - ~~**Replace fixed waits in the web scenario runner.**~~ Done 2026-12-10, see 6.5 below.
 - ~~**Android multi-device handling.**~~ Done 2026-12-10, see 6.6 below.
-- **Windows browser opening.** `openInBrowser` needs `start "" "<path>"` on Windows.
+- ~~**Windows browser opening.**~~ Done 2026-12-10, see 6.7 below.
 - **Server writes.** Bind to localhost by default, or require a token for `PUT` requests when deployed.
 - **Housekeeping:**
   - delete `tmp-check.js`;
@@ -815,6 +815,13 @@ Two things this showed:
 - Device choice is a pure function, `chooseDevice`. It now reports an `ANDROID_SERIAL` device that's attached but unauthorised (with a pointer to the USB debugging prompt) or offline, lists states when the serial isn't found, and with several ready devices and no `ANDROID_SERIAL` says which one it picked.
 
 Tests: `test/android-devices.test.js` (3 tests) covers reading `adb devices` output, device choice and port choice. Checked the same day on the Android Emulator: with one emulator already running as `emulator-5554`, `bootEmulator` (exported, with `listAllDevices`, for this kind of check) booted a second AVD as `emulator-5556` in 6 s and returned that serial; `adb -s emulator-5556` confirmed the AVD and `sys.boot_completed=1`. With both attached, the old command `adb shell getprop sys.boot_completed` fails with "more than one device/emulator". `chooseDevice` picked `emulator-5554` with the note naming both, and `ANDROID_SERIAL=emulator-5556` picked the new one. The second emulator was shut down afterwards.
+
+**6.7 Opening the viewer in a browser (2026-12-10).** `openInBrowser` in `bin/cli.js` ran `start "<path>"` on Windows, where `start` takes a quoted first argument as the window title, so it opened an empty console instead of the viewer. It also built a shell string on every platform, so a path containing `"`, `$` or backticks broke or was expanded. It's now `src/open-in-browser.js`:
+- macOS runs `open <target>` and Linux `xdg-open <target>`, as a single argument with no shell.
+- Windows runs `cmd.exe /d /c start "" "<target>"`: an empty title first, the target in quotes (a literal `"` encoded as `%22`), and passed verbatim so Node doesn't add its own quoting.
+- It doesn't wait for the browser, and ignores failures, as before (the path is printed anyway).
+
+Tests: `test/open-in-browser.test.js` (2 tests) checks the command for each platform, including spaces, quotes, `$` and a URL with `&`. On macOS, a page in a folder whose name has spaces, quotes and `$` opened from the real function. Not run on Windows.
 
 ## Decisions to confirm with the maintainer
 

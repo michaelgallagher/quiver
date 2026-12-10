@@ -2,7 +2,7 @@
 
 const { Command } = require("commander");
 const path = require("path");
-const { execSync } = require("child_process");
+const { openInBrowser } = require("../src/open-in-browser");
 const { generate, generateNative } = require("../src/index");
 const { isIosProject } = require("../src/swift-scanner");
 const { isAndroidProject } = require("../src/kotlin-scanner");
@@ -11,16 +11,6 @@ const {
   listScenarios,
   VALID_MODES,
 } = require("../src/quiver-config");
-
-function openInBrowser(filePath) {
-  const commands = { darwin: "open", win32: "start", linux: "xdg-open" };
-  const cmd = commands[process.platform] || "xdg-open";
-  try {
-    execSync(`${cmd} "${filePath}"`);
-  } catch {
-    // Silently ignore — the path is already printed to the console
-  }
-}
 
 function toSlug(value) {
   const slug = String(value || "")
