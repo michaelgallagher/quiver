@@ -77,11 +77,19 @@ function sleep(ms) {
  */
 function awaitFinish(onSpace) {
   const stdin = process.stdin;
+  // Once finished, stop stdin keeping Node running: a paused stdin still holds
+  // the event loop open, so the recorder would never exit (seen with piped
+  // input).
+  const release = () => {
+    stdin.pause();
+    if (typeof stdin.unref === "function") stdin.unref();
+  };
   if (!stdin.isTTY) {
     return new Promise((resolve) => {
       const rl = readline.createInterface({ input: stdin });
       rl.question("", () => {
         rl.close();
+        release();
         resolve();
       });
     });
@@ -95,7 +103,7 @@ function awaitFinish(onSpace) {
       if (key.name === "return" || (key.ctrl && key.name === "c")) {
         stdin.removeListener("keypress", onKey);
         stdin.setRawMode(false);
-        stdin.pause();
+        release();
         resolve();
       } else if (key.name === "space") {
         onSpace();

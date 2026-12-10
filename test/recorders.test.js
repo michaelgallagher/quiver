@@ -64,3 +64,13 @@ test("shared helpers: the marker parser and the modules the recorders and iOS ru
   }
   assert.match(host.formatBuildError("noise\nA.swift:3:1: error: expected '}'\n  }\n  ^\n\nmore"), /^A\.swift:3:1: error: expected '\}'\n  \}\n  \^$/);
 });
+
+test("ios hook reports web pages and the screen left showing when a sheet closes", () => {
+  const app = "import SwiftUI\n\n@main\nstruct DemoApp: App {\n    var body: some Scene {\n        WindowGroup { ContentView() }\n    }\n}\n";
+  const out = ios.injectAppearanceHook(app);
+  assert.match(out, /QUIVER_WEB\|/);
+  assert.match(out, /quiver_viewDidDisappear/);
+  assert.match(out, /if isBeingDismissed \{ QuiverRecorder\.emitVisibleScreen\(\) \}/);
+  // A web marker line isn't a screen.
+  assert.equal(ios.parseNavLine("... [quiver.recorder:QUIVER] QUIVER_WEB|STWebpageController"), null);
+});

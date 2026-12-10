@@ -27,6 +27,11 @@ const LOG_SUBSYSTEM = "quiver.recorder";
 const NAV_MARKER = "QUIVER_NAV";
 // Let a pushed/presented screen settle before grabbing the screenshot.
 const SETTLE_MS = 900;
+// Marker the hook emits when a web view controller appears (its page loads
+// after the screen is captured), and how long to watch for the page.
+const WEB_MARKER = "QUIVER_WEB";
+const WEB_LOAD_MAX_MS = 10_000;
+const WEB_POLL_MS = 700;
 
 /**
  * Start an interactive iOS recording session.
@@ -85,6 +90,9 @@ async function startIosRecording({
 
   // Serialises async captures so two fast appearances don't race on screenshot.
   let captureChain = Promise.resolve();
+  // The screen the hook most recently reported, updated as soon as the line
+  // arrives (lastRoute lags behind while captures queue).
+  let latestSeen = null;
 
   // Inject the appearance hook; restored in finally.
   const injections = injectRecorderHook(appFile);
@@ -247,6 +255,46 @@ async function startIosRecording({
       mapSteps.push({ type: "snapshot" });
     }
 
+    // A web view appeared on the current screen, so its first screenshot was
+    // probably taken before the page loaded. Keep retaking it while the screen
+    // changes, and keep each one that has been still for one poll, until the
+    // page settles, the user moves on, or WEB_LOAD_MAX_MS passes.
+    const webWatched = new Set();
+    async function watchWebLoad() {
+      const id = lastRoute;
+      const node = id && nodes.get(id);
+      if (!node || webWatched.has(id)) return;
+      webWatched.add(id);
+      const dest = path.join(screenshotsDir, path.basename(node.screenshot));
+      const tmp = path.join(screenshotsDir, ".quiver-web-check.png");
+      let saved = fs.readFileSync(dest);
+      let prev = null;
+      let updated = false;
+      const deadline = Date.now() + WEB_LOAD_MAX_MS;
+      try {
+        while (Date.now() < deadline) {
+          await sleep(WEB_POLL_MS);
+          if (latestSeen !== id) break;
+          const res = spawnSync("xcrun", ["simctl", "io", simulator.udid, "screenshot", tmp], {
+            encoding: "utf-8",
+            timeout: 15_000,
+          });
+          if (res.status !== 0 || !fs.existsSync(tmp)) break;
+          const cur = fs.readFileSync(tmp);
+          if (prev && cur.equals(prev) && !cur.equals(saved)) {
+            if (latestSeen !== id) break;
+            fs.writeFileSync(dest, cur);
+            saved = cur;
+            updated = true;
+          }
+          prev = cur;
+        }
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+      if (updated) console.log(`   ↻  ${id}: retaken after its web page loaded`);
+    }
+
     function queueAppear(rawName) {
       captureChain = captureChain.then(() => onAppear(rawName)).catch(() => {});
     }
@@ -283,7 +331,16 @@ async function startIosRecording({
           console.log(`   [debug] ${line.trim()}`);
         }
         const parsed = parseNavLine(line);
-        if (parsed) queueAppear(parsed.name);
+        if (parsed) {
+          latestSeen = parsed.name;
+          queueAppear(parsed.name);
+        } else if (line.includes(`${WEB_MARKER}|`)) {
+          // After the current screen's capture, watch it without holding up
+          // the captures that follow.
+          captureChain = captureChain.then(() => {
+            watchWebLoad().catch(() => {});
+          });
+        }
       }
     });
     await sleep(800); // let the stream attach
@@ -478,10 +535,55 @@ enum QuiverRecorder {
             let swizzled = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.quiver_viewDidAppear(_:)))
         else { return }
         method_exchangeImplementations(original, swizzled)
+        if let original = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.viewDidDisappear(_:))),
+           let swizzled = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.quiver_viewDidDisappear(_:))) {
+            method_exchangeImplementations(original, swizzled)
+        }
+    }
+
+    // Web page controllers (SFSafariViewController, the system web view
+    // controllers) load their page after they appear. Tell the host, so it
+    // can retake the screen once the page has loaded.
+    private static func isWebController(_ cls: String) -> Bool {
+        return cls.contains("SFSafariViewController") || cls.hasPrefix("STWeb") || cls.contains("WebView")
+    }
+
+    // A dismissed sheet or cover doesn't make the screen under it appear
+    // again, so report whichever screen is now on top.
+    static func emitVisibleScreen() {
+        DispatchQueue.main.async {
+            let window = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+                .first
+            var next: UIViewController? = window?.rootViewController
+            var top: UIViewController? = nil
+            var steps = 0
+            while let vc = next, steps < 40 {
+                steps += 1
+                let title = vc.navigationItem.title ?? ""
+                if QuiverRecorder.screenName(for: vc, title: title, concrete: QuiverRecorder.concreteViewName(for: vc) ?? "") != nil {
+                    top = vc
+                }
+                if let presented = vc.presentedViewController, !presented.isBeingDismissed {
+                    next = presented
+                } else if let nav = vc as? UINavigationController {
+                    next = nav.topViewController
+                } else if let tabs = vc as? UITabBarController {
+                    next = tabs.selectedViewController
+                } else {
+                    next = vc.children.last
+                }
+            }
+            if let top = top { QuiverRecorder.emit(for: top) }
+        }
     }
 
     static func emit(for vc: UIViewController) {
         let cls = String(describing: type(of: vc))
+        if isWebController(cls) {
+            os_log("${WEB_MARKER}|%{public}@", log: log, type: .info, cls)
+            return
+        }
         let title = vc.navigationItem.title ?? ""
         let concrete = concreteViewName(for: vc) ?? ""
         if let label = screenName(for: vc, title: title, concrete: concrete), !label.isEmpty {
@@ -574,6 +676,11 @@ extension UIViewController {
     @objc func quiver_viewDidAppear(_ animated: Bool) {
         self.quiver_viewDidAppear(animated) // original (implementations exchanged)
         QuiverRecorder.emit(for: self)
+    }
+
+    @objc func quiver_viewDidDisappear(_ animated: Bool) {
+        self.quiver_viewDidDisappear(animated) // original (implementations exchanged)
+        if isBeingDismissed { QuiverRecorder.emitVisibleScreen() }
     }
 }`;
 
