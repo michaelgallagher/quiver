@@ -1,6 +1,6 @@
 # Reliability, layout and capture speed
 
-> **Status: planned, not started (written 2026-12-03).** This is the main workstream after the native recorder merged into `main`. It supersedes [`layout-overlap-fixes.md`](layout-overlap-fixes.md), which becomes part of Phase 3. It also brings in several items from [`future-ideas.md`](future-ideas.md): automated tests, Reingold-Tilford tree layout, parallel Simulator instances, and iOS orphaned nodes.
+> **Status: in progress (written 2026-12-03, updated 2026-12-10).** Phases 1 to 4 are done. Phase 5 is done up to step 4, with step 5 dropped. Phase 6 hasn't started. This is the main workstream after the native recorder merged into `main`. It supersedes [`layout-overlap-fixes.md`](layout-overlap-fixes.md), which becomes part of Phase 3. It also brings in several items from [`future-ideas.md`](future-ideas.md): automated tests, Reingold-Tilford tree layout, parallel Simulator instances, and iOS orphaned nodes.
 >
 > This doc is self-contained. Work through the phases in order: each one relies on the safety net built in Phase 1.
 
@@ -591,7 +591,7 @@ Measure first. `src/phase-timer.js` already times each phase. Write those timing
    - Watch for relative Swift package paths, `local.properties`, and signing settings.
    - Applies to both platforms and to both recorders.
 4. **Screenshot cache.** Key on: hash of the screen's source files, injected-harness version, device model, OS version and route. On a hit, reuse the stored screenshot. Base it on `src/web-jumpoff-cache.js`.
-5. **Gradle flags.** Pass `--build-cache` and, where the project allows it, `--configuration-cache`. Skip `assemble` when the build copy's inputs haven't changed.
+5. ~~**Gradle flags.**~~ Dropped 2026-12-10: after 5.3 a warm Android build takes 0.6 seconds, so there's nothing left to save. Pass `--build-cache` and, where the project allows it, `--configuration-cache`. Skip `assemble` when the build copy's inputs haven't changed.
 6. **(Optional) parallel iOS simulators.** Shard routes across cloned simulators (`simctl clone`). Only do this if step 2 leaves iOS meaningfully slower than Android.
 
 **5.0 Timings in meta.json (2026-12-09).** Every run now adds its timings to the `meta.json` files it writes: `timings.totalMs`, and `timings.phases`, a list of `{ name, ms }`. meta.json is written before the run ends, so `addTimingsToMeta` in `src/phase-timer.js` adds them once the timer stops. The iOS fast path and the Android runner take the timer and split "Screenshots" into `Screenshots: inject` (iOS only), `build`, `install`, `capture` and `finish`, so the baseline shows where native time goes. Tests: `test/phase-timer.test.js` (2 tests). 260 tests: 253 pass, 7 known gaps, 0 fail. Checked on the repo's web, Android and iOS fixtures without screenshots.
@@ -715,6 +715,19 @@ Coverage was the same in every run: iOS 40 of 119, Android 38 of 49 with 4 guess
 
 Tests: `test/screen-cache.test.js` (7 tests). 287 tests: 280 pass, 7 known gaps, 0 fail.
 
+**5.4a Sheet routes in the single iOS launch (2026-12-10).** The follow-up from 5.2. Routes that open a sheet or cover, or go on inside one, now run in the one launch with the rest. Only the home route keeps a launch of its own, because the prototype reacts to arriving back on Home. For each route, `QuiverRoute.runBatch`:
+
+1. posts `QuiverRouteWillChange`. Every injected sheet trigger closes the sheets it controls by setting its state back (`false`, or `nil` for an item). Closing them through SwiftUI's own state keeps it in step, where 5.2's UIKit dismiss didn't;
+2. sets the route and navigates;
+3. waits until nothing is presented, up to 2 seconds, because a sheet can't open while the last one is still closing;
+4. posts `QuiverRouteDidChange`. Sheet triggers on screen open the new route's sheets. A trigger that appears during step 3 waits for it to finish (`untilSettled`).
+
+The first simulator run showed a second problem. A sheet can stay on screen from one route to the next, so the pushes inside it (sub-NavigationStacks and deep-flow stacks), which only ran when their view appeared, didn't run again. Two routes showed the screen before theirs. Those pushes now also run on `QuiverRouteDidChange`, once per route (`QuiverRoute.claim`). Each first clears its own stack and waits for the pop to finish animating (`untilStill`). Without that wait, one screen came out blank, because the pop and the next push overlapped.
+
+Warm run on the iOS prototype, cache off: 51 of 52 routes in one launch, every route signalled ready, and capture went from 81.5s to 63.2s (22% faster). The whole run went from about 91s to 74.8s, against 135.9s at the baseline. Coverage is unchanged at 40 of 119. Every screenshot shows the right screen. The differences from 5.4's run are the times the app shows, translucent backgrounds, and the Dynamic Island showing in two screenshots.
+
+Tests: 2 more in `test/readiness.test.js` check the generated Swift: sheets close and reopen in the right order, and pushes inside sheets run again once per route. 289 tests: 282 pass, 7 known gaps, 0 fail.
+
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
 
 ## Phase 6: clean-up from the code review
@@ -745,4 +758,4 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 1. ~~**Stable layout** (Phase 2).~~ Decided: keep the layout fixed, with an optional Close gaps button. Built.
 2. ~~**Hide secondary edges by default** (Phase 3.6).~~ Built: back, global and cross-column edges show on hover, focus or the Show all links toggle.
 3. ~~**Cropped card screenshots** (Phase 3.4).~~ Built: cards show the top of the page, and the side panel shows the whole page.
-4. **Shelve unreachable screens** (Phase 3.8), and drop preview hosts from the map entirely.
+4. ~~**Shelve unreachable screens** (Phase 3.8), and drop preview hosts from the map entirely.~~ Confirmed 2026-12-10, as built.

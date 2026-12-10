@@ -953,8 +953,8 @@ function generateSheetTriggerTask(parentViewName, triggers) {
   // Use segments.contains(routeSegment) rather than switching on the last segment.
   // This lets the trigger fire correctly for deeper routes like
   // profile/ProfileSwitcherView/AddCareProfileView (where the leaf is not the sheet name).
-  const checks = triggers
-    .filter((t) => t.kind === "bool" || t.synthesizedValue !== null)
+  const usable = triggers.filter((t) => t.kind === "bool" || t.synthesizedValue !== null);
+  const checks = usable
     .map(({ stateVar, routeSegment, kind, synthesizedValue }) => {
       const rhs = kind === "item" ? synthesizedValue : "true";
       // The sheet is the route's last step when it's the last segment.
@@ -964,14 +964,28 @@ function generateSheetTriggerTask(parentViewName, triggers) {
 
   if (!checks) return null;
 
-  return `        .task {
-            ${SENTINEL}
-            // quiver: open sheet/cover when route targets a modal child.
-            guard let route = QuiverRoute.current else { return }
+  const open = `            guard let route = QuiverRoute.current else { return }
             let segments = route.split(separator: "/").map(String.init)
             guard segments.count > 1 else { return }
             guard segments.contains("${parentSegmentGuess}") || segments.first == "${parentSegment}" else { return }
-${checks}
+${checks}`;
+  // Closing every sheet this view opens: false for a Bool, nil for an item.
+  const close = [...new Set(usable.map((t) => `${t.stateVar} = ${t.kind === "item" ? "nil" : "false"}`))].join("; ");
+
+  // On appear, and in batch mode each time QuiverRoute.runBatch moves on:
+  // close the sheets before the next route, and open them again (if the new
+  // route wants them) once nothing is presented any more.
+  return `        .task {
+            ${SENTINEL}
+            // quiver: open sheet/cover when route targets a modal child.
+            await QuiverRoute.untilSettled()
+${open}
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QuiverRouteWillChange"))) { _ in
+            ${close}
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QuiverRouteDidChange"))) { _ in
+${open}
         }`;
 }
 
@@ -1097,22 +1111,35 @@ function generateSubHostTaskCode(viewName, pushableViews, pathVar) {
     .map((v) => `                "${v}"`)
     .join(",\n");
 
+  // Runs when the view appears and, in batch mode, each time the route
+  // changes while it's on screen (a sheet that stays open between routes).
+  // claim makes sure it runs once per route.
+  const push = `                guard let route = QuiverRoute.current else { return }
+                let segments = route.split(separator: "/").map(String.init)
+                guard let myIdx = segments.firstIndex(of: "${viewName}"), myIdx + 1 < segments.count else { return }
+                let subPushableViews: Set<String> = [
+${pushableArray.replace(/^ {16}/gm, "                    ")}
+                ]
+                let targetSegments = Array(segments[(myIdx + 1)...])
+                guard let firstTarget = targetSegments.first, subPushableViews.contains(firstTarget) else { return }
+                guard QuiverRoute.claim("sub-${viewName}") else { return }
+                ${pathVar}.removeLast(${pathVar}.count)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                await QuiverRoute.untilStill()
+                for segment in targetSegments {
+                    ${pathVar}.append(segment)
+                }
+                ${READY_SIGNAL}`;
   return `        .task {
             ${SENTINEL}
             // quiver: push route within sub-NavigationStack after sheet opens.
-            guard let route = QuiverRoute.current else { return }
-            let segments = route.split(separator: "/").map(String.init)
-            guard let myIdx = segments.firstIndex(of: "${viewName}"), myIdx + 1 < segments.count else { return }
-            let subPushableViews: Set<String> = [
-${pushableArray}
-            ]
-            let targetSegments = Array(segments[(myIdx + 1)...])
-            guard let firstTarget = targetSegments.first, subPushableViews.contains(firstTarget) else { return }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            for segment in targetSegments {
-                ${pathVar}.append(segment)
+            await QuiverRoute.untilSettled()
+${push.replace(/^    /gm, "")}
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QuiverRouteDidChange"))) { _ in
+            Task { @MainActor in
+${push}
             }
-            ${READY_SIGNAL}
         }`;
 }
 
@@ -1316,13 +1343,16 @@ const ROUTE_SENTINEL = "// [quiver-route-state]";
 //
 // Batch (-quiverBatch [-quiverStart n]): one launch for every route. The host
 // writes the routes, one a line, to quiver-routes.txt in the app's tmp
-// folder. For each, runBatch sets current and navigates, which replaces the
-// navigation path in one go. The last step calls signalReady, which
+// folder. For each, runBatch tells every sheet trigger to close its sheets
+// (QuiverRouteWillChange), sets current and navigates, which replaces the
+// navigation path in one go, waits until nothing is presented, then tells the
+// sheet triggers to open the new route's sheets (QuiverRouteDidChange). A
+// trigger that appears in between waits for that too (untilSettled). The
+// last step calls signalReady, which
 // waits for one-off animations to finish and prints QUIVER_READY|<index>.
 // The host takes the screenshot and creates quiver-ack-<index> in the same
-// folder, and the loop moves on. Only push routes are batched: a sheet or
-// cover can't be closed reliably from here, so the host gives routes that
-// open one a launch of their own, and the home route too (an empty path).
+// folder, and the loop moves on. The host gives the home route (an empty
+// path) a launch of its own.
 const QUIVER_ROUTE_STATE = `
 
 ${ROUTE_SENTINEL} quiver: the route being captured; see src/swift-injector.js.
@@ -1334,6 +1364,8 @@ enum QuiverRoute {
         return args[i + 1]
     }()
     static var index = -1
+    // False while runBatch waits for the last route's sheets to close.
+    static var settled = true
     static var isBatch: Bool { ProcessInfo.processInfo.arguments.contains("-quiverBatch") }
     private static var folder: URL { URL(fileURLWithPath: NSTemporaryDirectory()) }
 
@@ -1341,19 +1373,24 @@ enum QuiverRoute {
         let i = index
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 100_000_000)
-            // A push or a sheet sliding up; not a spinner, which never stops.
-            func animating(_ layer: CALayer) -> Bool {
-                (layer.animationKeys() ?? []).contains { key in
-                    guard let a = layer.animation(forKey: key) else { return false }
-                    return a.repeatCount <= 1 && a.repeatDuration == 0 && !a.autoreverses && a.duration < 2
-                } || (layer.sublayers ?? []).contains(where: animating)
-            }
-            for _ in 0..<30 {
-                if !windows().contains(where: { animating($0.layer) }) { break }
-                try? await Task.sleep(nanoseconds: 50_000_000)
-            }
+            await untilStill()
             print("QUIVER_READY|\\(i)")
             fflush(stdout)
+        }
+    }
+
+    /// Returns once no push, pop or sheet is animating, or after 1.5 seconds.
+    static func untilStill() async {
+        // A push or a sheet sliding up; not a spinner, which never stops.
+        func animating(_ layer: CALayer) -> Bool {
+            (layer.animationKeys() ?? []).contains { key in
+                guard let a = layer.animation(forKey: key) else { return false }
+                return a.repeatCount <= 1 && a.repeatDuration == 0 && !a.autoreverses && a.duration < 2
+            } || (layer.sublayers ?? []).contains(where: animating)
+        }
+        for _ in 0..<30 {
+            if !windows().contains(where: { animating($0.layer) }) { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
 
@@ -1368,11 +1405,20 @@ enum QuiverRoute {
             // straight from one route to the next. Going back to the root in
             // between can have side effects: a prototype may react to being
             // back on its home screen (moving a story on, resetting the path).
+            settled = false
+            NotificationCenter.default.post(name: Notification.Name("QuiverRouteWillChange"), object: nil)
             index = n
             current = routes[n]
             print("QUIVER_START|\\(n)")
             fflush(stdout)
             navigate(routes[n])
+            // A sheet can't open while the last one is still closing.
+            for _ in 0..<40 {
+                if !windows().contains(where: { $0.rootViewController?.presentedViewController != nil }) { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            settled = true
+            NotificationCenter.default.post(name: Notification.Name("QuiverRouteDidChange"), object: nil)
             let ack = folder.appendingPathComponent("quiver-ack-\\(n)").path
             while !FileManager.default.fileExists(atPath: ack) {
                 try? await Task.sleep(nanoseconds: 30_000_000)
@@ -1380,6 +1426,18 @@ enum QuiverRoute {
         }
         print("QUIVER_DONE")
         fflush(stdout)
+    }
+
+    private static var claimed = Set<String>()
+    /// True the first time it's called with key for the current route, so a
+    /// push that runs both on appear and on QuiverRouteDidChange runs once.
+    static func claim(_ key: String) -> Bool {
+        claimed.insert("\\(index)|\\(key)").inserted
+    }
+
+    /// Returns once runBatch has finished closing the last route's sheets.
+    static func untilSettled() async {
+        while !settled { try? await Task.sleep(nanoseconds: 30_000_000) }
     }
 
     private static func windows() -> [UIWindow] {
@@ -1529,15 +1587,27 @@ fileprivate struct QuiverDeepFlowStack<Root: View>: View {
                 .navigationDestination(for: String.self) { name in destination(name) }
         }
         .task {
-            guard let route = QuiverRoute.current else { return }
-            let segments = route.split(separator: "/").map(String.init)
-            guard let index = segments.firstIndex(of: rootName), index + 1 < segments.count else { return }
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            for segment in segments[(index + 1)...] {
-                quiverPath.append(segment)
-            }
-            ${READY_SIGNAL}
+            await QuiverRoute.untilSettled()
+            await push()
         }
+        // In batch mode the cover can stay open from the last route.
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("QuiverRouteDidChange"))) { _ in
+            Task { await push() }
+        }
+    }
+
+    private func push() async {
+        guard let route = QuiverRoute.current else { return }
+        let segments = route.split(separator: "/").map(String.init)
+        guard let index = segments.firstIndex(of: rootName), index + 1 < segments.count else { return }
+        guard QuiverRoute.claim("deep-\\(rootName)") else { return }
+        quiverPath = NavigationPath()
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        await QuiverRoute.untilStill()
+        for segment in segments[(index + 1)...] {
+            quiverPath.append(segment)
+        }
+        ${READY_SIGNAL}
     }
 }
 `;

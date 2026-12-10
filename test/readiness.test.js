@@ -190,3 +190,47 @@ test("generated Swift: QuiverRoute holds the route and runs the batch", () => {
   assert.ok(!QUIVER_ROUTE_STATE.includes("setAnimationsEnabled"), "animations stay on");
   assert.ok(!QUIVER_ROUTE_STATE.includes("dismiss("), "no UIKit dismiss");
 });
+
+test("generated Swift: sheets close before each batched route and open again once settled", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../src/swift-injector.js"), "utf-8");
+  const m = { exports: {} };
+  new Function("require", "module", "exports", "__filename", "__dirname",
+    `${src}\nmodule.exports.g = { generateSheetTriggerTask, QUIVER_ROUTE_STATE };`,
+  )(require("module").createRequire(path.join(__dirname, "../src/swift-injector.js")), m, m.exports);
+  const { generateSheetTriggerTask, QUIVER_ROUTE_STATE } = m.exports.g;
+  const sheet = generateSheetTriggerTask("P", [
+    { kind: "bool", stateVar: "show", routeSegment: "S", routeFull: "p/S" },
+    { kind: "item", stateVar: "picked", routeSegment: "T", routeFull: "p/T", synthesizedValue: ".sample" },
+  ]);
+  // On appear, after the batch has finished closing the last route's sheets.
+  assert.match(sheet, /\.task \{[^}]*await QuiverRoute\.untilSettled\(\)\n\s+guard let route = QuiverRoute\.current/);
+  // Closed (false or nil) before the next route...
+  assert.match(sheet, /QuiverRouteWillChange"\)\)\) \{ _ in\n\s+show = false; picked = nil\n/);
+  // ...and opened again for it.
+  assert.match(sheet, /QuiverRouteDidChange"\)\)\) \{ _ in\n\s+guard let route = QuiverRoute\.current[\s\S]*picked = \.sample/);
+  // The batch posts both, and waits for nothing to be presented in between.
+  const will = QUIVER_ROUTE_STATE.indexOf('Notification.Name("QuiverRouteWillChange")');
+  const nav = QUIVER_ROUTE_STATE.indexOf("navigate(routes[n])");
+  const wait = QUIVER_ROUTE_STATE.indexOf("presentedViewController != nil");
+  const did = QUIVER_ROUTE_STATE.indexOf('Notification.Name("QuiverRouteDidChange")');
+  assert.ok(will > 0 && will < nav && nav < wait && wait < did, "will change, navigate, wait, did change");
+});
+
+test("generated Swift: pushes inside a sheet run again when the batch moves on, once per route", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../src/swift-injector.js"), "utf-8");
+  const m = { exports: {} };
+  new Function("require", "module", "exports", "__filename", "__dirname",
+    `${src}\nmodule.exports.g = { generateSubHostTaskCode, DEEP_FLOW_STACK_STRUCT, QUIVER_ROUTE_STATE };`,
+  )(require("module").createRequire(path.join(__dirname, "../src/swift-injector.js")), m, m.exports);
+  const { generateSubHostTaskCode, DEEP_FLOW_STACK_STRUCT, QUIVER_ROUTE_STATE } = m.exports.g;
+  const sub = generateSubHostTaskCode("Sub", new Set(["X"]), "path");
+  for (const code of [sub, DEEP_FLOW_STACK_STRUCT]) {
+    // On appear and on each route change while the sheet stays open...
+    assert.match(code, /\.task \{[\s\S]*await QuiverRoute\.untilSettled\(\)/);
+    assert.match(code, /QuiverRouteDidChange"\)\)\) \{ _ in\n\s+Task \{/);
+    // ...claimed once per route, starting from an empty stack once the pop has finished.
+    assert.match(code, /guard QuiverRoute\.claim\("(sub-Sub|deep-\\\(rootName\))"\) else \{ return \}/);
+    assert.match(code, /(path\.removeLast\(path\.count\)|quiverPath = NavigationPath\(\))\n\s+try\? await Task\.sleep\(nanoseconds: [\d_]+\)\n\s+await QuiverRoute\.untilStill\(\)/);
+  }
+  assert.match(QUIVER_ROUTE_STATE, /claimed\.insert\("\\\(index\)\|\\\(key\)"\)\.inserted/);
+});

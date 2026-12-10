@@ -215,25 +215,20 @@ async function crawlAndScreenshotIosFast(graph, parsedViews, options) {
         ? screenshotWhenStill(simulator.udid, destFor(job), { maxWaitMs: 0 })
         : screenshotWhenStill(simulator.udid, destFor(job), { minWaitMs: Math.max(0, settleMs - waitedMs), maxWaitMs: stillMaxMs });
 
-      // One launch for every route (QuiverRoute.runBatch in the injected code).
-      // Whatever it doesn't reach goes through one launch per route below.
-      // Only routes made of pushes are batched. One that opens a sheet or
-      // cover, or goes on inside one, gets a launch of its own: resetting the
-      // navigation path doesn't reliably close a sheet, and what's left open
-      // breaks the routes after it.
-      const modalPrefixes = routePlan.sheetRoutes.map((r) => r.route);
-      // The home route is the empty path, which a prototype may react to (by
-      // moving a story on, say), so it gets a launch of its own too.
-      const opensModal = (job) => job.route === "home" ||
-        modalPrefixes.some((m) => job.route === m || job.route.startsWith(m + "/"));
+      // One launch for every route (QuiverRoute.runBatch in the injected
+      // code), sheets and covers included. Whatever it doesn't reach goes
+      // through one launch per route below. The home route is the empty path,
+      // which a prototype may react to (by moving a story on, say), so it
+      // gets a launch of its own.
+      const ownLaunch = (job) => job.route === "home";
       let remaining = jobs;
       if (batch && jobs.length > 0) {
-        const pushJobs = jobs.filter((j) => !opensModal(j));
-        const left = pushJobs.length > 0
-          ? await captureBatch({ udid: simulator.udid, bundleId, jobs: pushJobs, readyTimeoutMs, shoot, record })
+        const batchJobs = jobs.filter((j) => !ownLaunch(j));
+        const left = batchJobs.length > 0
+          ? await captureBatch({ udid: simulator.udid, bundleId, jobs: batchJobs, readyTimeoutMs, shoot, record })
           : [];
-        remaining = [...left, ...jobs.filter(opensModal)];
-        console.log(`   ${pushJobs.length - left.length} route(s) in one launch, ${remaining.length} with a launch each (home, and routes that open a sheet or cover)`);
+        remaining = [...left, ...jobs.filter(ownLaunch)];
+        console.log(`   ${batchJobs.length - left.length} route(s) in one launch, ${remaining.length} with a launch each`);
       }
 
       for (const job of remaining) {
