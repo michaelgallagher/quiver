@@ -845,7 +845,7 @@ Tests: `test/server-writes.test.js` (4 tests): the decision function, plus a rea
 
 What counts as a redirect is unchanged: the old probe read the URL at `domcontentloaded`, so it already only caught HTTP redirects, not script or meta-refresh ones. The page is no longer left on the last probed URL; nothing used it afterwards. `normalizePath` moved from inside `visitDrivenMap` to module level so the new function can use it.
 
-Tests: `test/redirect-probe.test.js` runs against a real server: a redirect that depends on the session cookie, a chain of two, a 404, a query string, and six pages that each take 0.4 s, probed in well under the 2.4 s one at a time would take. 309 tests: 302 pass, 7 known gaps, 0 fail. Both smoke scripts pass. Not yet run against a real prototype.
+Tests: `test/redirect-probe.test.js` runs against a real server: a redirect that depends on the session cookie, a chain of two, a 404, a query string, and six pages that each take 0.4 s, probed in well under the 2.4 s one at a time would take. 309 tests: 302 pass, 7 known gaps, 0 fail. Both smoke scripts pass. Checked the same day on a web test prototype (two sign-in scenarios, 16 unmatched links): probing took 0.6 s, against 1.1 s for the previous commit, and the maps were the same (2 pages, 3 links, same capture statuses). That prototype answers quickly; the gain is larger for slow pages or many links, since each old probe also waited for the page to render.
 
 ## Decisions to confirm with the maintainer
 
