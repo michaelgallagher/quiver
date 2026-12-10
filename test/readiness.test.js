@@ -34,6 +34,8 @@ if [ "$2" = "launch" ]; then
     ready) echo "starting"; echo "QUIVER_READY"; exec sleep 30 ;;
     silent) exec sleep 30 ;;
     fail) echo "launch failed: no such app" >&2; exit 4 ;;
+    late-fail) (sleep 0.2; echo "launch failed: no such app" >&2) & exit 4 ;;
+    held-open) (exec sleep 5) & exit 4 ;;
   esac
 fi
 if [ "$2" = "io" ]; then
@@ -80,6 +82,22 @@ test("launch: timeout when it never does, exited when the launch fails", () =>
     const f = launchWithConsole("udid", "app", ["-quiverRoute", "profile"]);
     assert.equal(await f.waitForReady(5000), "exited");
     assert.match(f.output(), /no such app/);
+  }));
+
+test("launch: the error message is kept when it arrives after the launch exits", () =>
+  // What CI hit: the process can exit before its last output is read.
+  withFakeXcrun({ FAKE_LAUNCH: "late-fail" }, async () => {
+    const f = launchWithConsole("udid", "app", ["-quiverRoute", "profile"]);
+    assert.equal(await f.waitForReady(5000), "exited");
+    assert.match(f.output(), /no such app/);
+  }));
+
+test("launch: still reported as exited when something it started keeps the output open", () =>
+  withFakeXcrun({ FAKE_LAUNCH: "held-open" }, async () => {
+    const started = Date.now();
+    const f = launchWithConsole("udid", "app", ["-quiverRoute", "profile"]);
+    assert.equal(await f.waitForReady(4000), "exited");
+    assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
   }));
 
 test("screenshot: kept once two frames in a row match", () =>

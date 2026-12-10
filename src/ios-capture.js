@@ -334,8 +334,14 @@ function launchWithConsole(udid, bundleId, appArgs) {
   const settle = () => { for (const w of waiters) w(); };
   child.stdout.on("data", (d) => { out += d; settle(); });
   child.stderr.on("data", (d) => { out += d; });
-  child.on("exit", () => { exited = true; settle(); });
-  child.on("error", () => { exited = true; settle(); });
+  // The launch has ended once its output is fully read: "close" comes after
+  // the last data, where "exit" can come before it (and lose a failed
+  // launch's error message). If something it started keeps the streams open,
+  // give up waiting for them half a second after it exits.
+  const finish = () => { if (!exited) { exited = true; settle(); } };
+  child.on("close", finish);
+  child.on("exit", () => setTimeout(finish, 500).unref());
+  child.on("error", finish);
   // Resolves "found" once pattern matches the output so far, "exited" if
   // the launch ends first, or "timeout".
   function waitFor(pattern, timeoutMs) {

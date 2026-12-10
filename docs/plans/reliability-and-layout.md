@@ -861,6 +861,12 @@ Effect on the local test prototypes, parsed statically before and after (nothing
 
 317 tests: 317 pass, 0 todo, 0 fail. Both smoke scripts pass. The Kotlin fixture's golden file gains the `messages/{messageId}` node and its link.
 
+**6.12 CI's first runs (2026-12-10).** Two failures, neither from macOS assumptions:
+- **A real race in `launchWithConsole`** (`src/ios-capture.js`), seen on Node 24. It treated a launch as over when the process exited, but "exit" can come before the last output is read, so a failed launch's error message ("no such app") could be lost. It now waits for "close", which comes after the last output, or half a second after exit if something the launch started keeps the output open. Didn't reproduce on a Mac, even under load. Two new tests in `test/readiness.test.js` model it with a fake launch: an error printed after the process exits (fails on the old code, passes on the new), and output held open by a leftover process (still "exited", in 0.6 s).
+- **Playwright's browser dependencies failed to install** on the newer `ubuntu-26.04` runner image (2026-12-07; font packages not found), seen on Node 22. The job on the older image passed. The workflow now runs on `ubuntu-24.04`.
+
+319 tests: 319 pass, 0 fail. Both smoke scripts pass.
+
 ## Decisions to confirm with the maintainer
 
 1. ~~**Stable layout** (Phase 2).~~ Decided: keep the layout fixed, with an optional Close gaps button. Built.
