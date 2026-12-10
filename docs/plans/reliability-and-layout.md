@@ -1,6 +1,6 @@
 # Reliability, layout and capture speed
 
-> **Status: in progress (written 2026-12-03, updated 2026-12-10).** Phases 1 to 4 are done. Phase 5 is done up to step 4, with step 5 dropped. Phase 6 hasn't started. This is the main workstream after the native recorder merged into `main`. It supersedes [`layout-overlap-fixes.md`](layout-overlap-fixes.md), which becomes part of Phase 3. It also brings in several items from [`future-ideas.md`](future-ideas.md): automated tests, Reingold-Tilford tree layout, parallel Simulator instances, and iOS orphaned nodes.
+> **Status: in progress (written 2026-12-03, updated 2026-12-10).** Phases 1 to 4 are done. Phase 5 is done (step 5 dropped, step 6 not needed). Phase 6 hasn't started. This is the main workstream after the native recorder merged into `main`. It supersedes [`layout-overlap-fixes.md`](layout-overlap-fixes.md), which becomes part of Phase 3. It also brings in several items from [`future-ideas.md`](future-ideas.md): automated tests, Reingold-Tilford tree layout, parallel Simulator instances, and iOS orphaned nodes.
 >
 > This doc is self-contained. Work through the phases in order: each one relies on the safety net built in Phase 1.
 
@@ -592,7 +592,7 @@ Measure first. `src/phase-timer.js` already times each phase. Write those timing
    - Applies to both platforms and to both recorders.
 4. **Screenshot cache.** Key on: hash of the screen's source files, injected-harness version, device model, OS version and route. On a hit, reuse the stored screenshot. Base it on `src/web-jumpoff-cache.js`.
 5. ~~**Gradle flags.**~~ Dropped 2026-12-10: after 5.3 a warm Android build takes 0.6 seconds, so there's nothing left to save. Pass `--build-cache` and, where the project allows it, `--configuration-cache`. Skip `assemble` when the build copy's inputs haven't changed.
-6. **(Optional) parallel iOS simulators.** Shard routes across cloned simulators (`simctl clone`). Only do this if step 2 leaves iOS meaningfully slower than Android.
+6. ~~**(Optional) parallel iOS simulators.**~~ Not done, 2026-12-10; see "Phase 5 result" below. Shard routes across cloned simulators (`simctl clone`). Only do this if step 2 leaves iOS meaningfully slower than Android.
 
 **5.0 Timings in meta.json (2026-12-09).** Every run now adds its timings to the `meta.json` files it writes: `timings.totalMs`, and `timings.phases`, a list of `{ name, ms }`. meta.json is written before the run ends, so `addTimingsToMeta` in `src/phase-timer.js` adds them once the timer stops. The iOS fast path and the Android runner take the timer and split "Screenshots" into `Screenshots: inject` (iOS only), `build`, `install`, `capture` and `finish`, so the baseline shows where native time goes. Tests: `test/phase-timer.test.js` (2 tests). 260 tests: 253 pass, 7 known gaps, 0 fail. Checked on the repo's web, Android and iOS fixtures without screenshots.
 
@@ -729,6 +729,26 @@ Warm run on the iOS prototype, cache off: 51 of 52 routes in one launch, every r
 Tests: 2 more in `test/readiness.test.js` check the generated Swift: sheets close and reopen in the right order, and pushes inside sheets run again once per route. 289 tests: 282 pass, 7 known gaps, 0 fail.
 
 **Done when:** warm iOS and Android runs are clearly faster than the recorded baseline, with no change in coverage (Phase 4 summary) or layout (Phase 1 report).
+
+**Phase 5 result (2026-12-10).** Done. Warm runs on the two local prototypes, with the screenshot cache off:
+
+| | Baseline | After Phase 5 | Everything cached |
+|---|---|---|---|
+| iOS, 52 routes | 135.9s (capture 126.1s) | 74.8s (capture 63.2s) | 1.5s |
+| Android, 38 screens | 46.2s (capture 44.3s) | 31.4s (capture 29.4s) | 0.5s |
+
+- *Coverage* is unchanged: iOS 40 of 119, Android 38 of 49 with 4 guessed IDs.
+- *Layout* is unchanged. `scripts/layout-report.js` gives identical figures for the baseline maps and the new ones on both prototypes: iOS 119 nodes, 3 start columns, 0 overlaps, 2 upward links, 108 crossings; Android 49 nodes, 1 start column, 0 overlaps, 21 crossings.
+- The prototypes are no longer touched: every run injects into and builds from a kept copy (5.3).
+
+*Step 5.6, parallel iOS simulators, is not done.* iOS capture is still about twice Android's, which the step named as the condition. It isn't worth it now:
+
+- Each route in the single launch takes about 1.2 seconds, and half of that is the screenshot itself (`simctl io screenshot` takes about 0.5 seconds). Two simulators would save at most about 30 seconds of a 75-second run.
+- Each clone has to boot and have the app installed first, which would eat much of that saving on a cold run, and each simulator adds to the machine's memory use. (Not measured.)
+- With the screenshot cache, a repeat run captures only the screens that changed, so the full capture time matters much less.
+
+Revisit it if a prototype with several hundred routes is too slow even with the cache.
+
 
 ## Phase 6: clean-up from the code review
 
