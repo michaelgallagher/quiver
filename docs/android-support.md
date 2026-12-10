@@ -49,7 +49,7 @@ The NavController hook fires only on **navigations**. Screens shown another way 
 
 - `--module <substring>` — for repos with **more than one** application module, selects which one to build/record (matched case-insensitively against the module path, e.g. `demonhsapp2`). Without it, the first module found is used and a warning tells you how to override.
 - `--name <slug>` / `--title <title>` — same as the static path; names the map and the `.flow` file.
-- **Which device:** the recorder targets the first device in `adb devices`. With both an emulator and a phone attached, set `ANDROID_SERIAL` to choose (e.g. `ANDROID_SERIAL=emulator-5554 npx quiver --record …`).
+- **Which device:** the recorder targets the first ready device in `adb devices`, and says so when there's more than one. Set `ANDROID_SERIAL` to choose (e.g. `ANDROID_SERIAL=emulator-5554 npx quiver --record …`).
 
 ### Known rough edges & open bugs
 
@@ -72,7 +72,7 @@ The NavController hook fires only on **navigations**. Screens shown another way 
 ## Requirements
 
 - Android SDK installed with `adb` on `PATH`
-- A running emulator or attached device (`adb devices` shows one in `device` state). Set `ANDROID_SERIAL` to pick a specific one when multiple are attached.
+- A running emulator or attached device (`adb devices` shows one in `device` state). Set `ANDROID_SERIAL` to pick a specific one when multiple are attached; Quiver says if that device is attached but unauthorised or offline. If no device is ready, Quiver boots an emulator (the AVD in `ANDROID_AVD`, else `Pixel_9`, else the first) on a free console port, and uses that emulator even if other devices are attached or plugged in while it boots.
 - The prototype must build via its own `./gradlew` wrapper
 - The prototype must use Jetpack Compose + Navigation Compose (`androidx.navigation:navigation-compose`)
 - Instrumented-test dependencies are added for the run if the app module doesn't have them (see below)

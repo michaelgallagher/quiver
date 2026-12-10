@@ -759,7 +759,7 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 - ~~**Decide the future of the XCUITest path.**~~ Done 2026-12-10: removed, see 6.3 below.
 - ~~**Verify the iOS recorder on the Simulator.**~~ Done 2026-12-10, see 6.4 below.
 - ~~**Replace fixed waits in the web scenario runner.**~~ Done 2026-12-10, see 6.5 below.
-- **Android multi-device handling.** `kotlin-crawler.js` runs `adb wait-for-device` and `getprop` without `-s`, and `execSync("sleep 2")` blocks.
+- ~~**Android multi-device handling.**~~ Done 2026-12-10, see 6.6 below.
 - **Windows browser opening.** `openInBrowser` needs `start "" "<path>"` on Windows.
 - **Server writes.** Bind to localhost by default, or require a token for `PUT` requests when deployed.
 - **Housekeeping:**
@@ -808,6 +808,13 @@ Two things this showed:
 
   Test: `test/stop-server.test.js` starts `test/fixtures/stubborn-server`, a server that ignores SIGTERM and starts a helper sharing its output, then checks that `stopServer` stops both and that the process exits. A final re-run on the real prototype exited as soon as the map was built, leaving nothing running.
 - **Redirect probing is slow:** one page load per unresolved link, in sequence. Probing with a request (no rendering), in parallel, or only links that look like they could redirect would cut it down.
+
+**6.6 Android with several devices (2026-12-10).** Choosing a device already honoured `ANDROID_SERIAL`; the gaps were in booting an emulator when none was ready, in `src/kotlin-crawler.js`:
+- `adb wait-for-device` and `adb shell getprop sys.boot_completed` ran without `-s`. Any other device attached, or plugged in during the boot, made them wait on the wrong device or fail with "more than one device", and Quiver then used whichever device was listed first. The emulator now starts on a free console port (`-port`, from 5554, skipping ports attached emulators use, even offline ones), so its serial `emulator-<port>` is known up front. Every wait targets it with `-s`, and it's the device Quiver uses.
+- The blocking `execSync("sleep 2")`, which doesn't exist on Windows, is now an in-process wait (`Atomics.wait`). The emulator binary is looked for as `emulator.exe` on Windows.
+- Device choice is a pure function, `chooseDevice`. It now reports an `ANDROID_SERIAL` device that's attached but unauthorised (with a pointer to the USB debugging prompt) or offline, lists states when the serial isn't found, and with several ready devices and no `ANDROID_SERIAL` says which one it picked.
+
+Tests: `test/android-devices.test.js` (3 tests) covers reading `adb devices` output, device choice and port choice. Not run on a device: with no device attached, choosing one boots an emulator.
 
 ## Decisions to confirm with the maintainer
 

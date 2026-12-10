@@ -448,48 +448,67 @@ function findApk(appModule, buildType, { test }) {
 
 function findDevice() {
   const requested = process.env.ANDROID_SERIAL;
-  let devices = listAttachedDevices();
-
-  if (devices.length === 0) {
-    if (requested) {
-      throw new Error(
-        `ANDROID_SERIAL=${requested} requested but no devices are attached.`,
-      );
-    }
-    const booted = bootEmulator();
-    if (!booted) {
-      throw new Error(
-        "No Android device attached and no AVDs available. Boot an emulator or plug in a device and try again.",
-      );
-    }
-    devices = listAttachedDevices();
-    if (devices.length === 0) {
-      throw new Error(
-        "Started an emulator but it never appeared in `adb devices`. Boot one manually and retry.",
-      );
-    }
+  const attached = listAllDevices();
+  const choice = chooseDevice(attached, requested);
+  if (choice.serial) {
+    if (choice.note) console.log(`   ${choice.note}`);
+    return choice.serial;
   }
+  if (choice.error) throw new Error(choice.error);
 
-  if (requested) {
-    const match = devices.find((d) => d.serial === requested);
-    if (!match) {
-      throw new Error(
-        `ANDROID_SERIAL=${requested} not found among attached devices: ${devices.map((d) => d.serial).join(", ")}`,
-      );
-    }
-    return match.serial;
+  // Nothing usable attached: boot an emulator, and use the one we booted.
+  const serial = bootEmulator(attached);
+  if (!serial) {
+    throw new Error(
+      "No Android device attached and no emulator could be started. Boot an emulator or plug in a device and try again.",
+    );
   }
-
-  return devices[0].serial;
+  return serial;
 }
 
-function listAttachedDevices() {
+/**
+ * Pick a device from `adb devices` entries. Returns { serial, note } to use
+ * one, { error } when ANDROID_SERIAL can't be met, or {} when there's nothing
+ * usable and an emulator should be booted.
+ */
+function chooseDevice(attached, requested) {
+  const ready = attached.filter((d) => d.state === "device");
+  if (requested) {
+    const match = attached.find((d) => d.serial === requested);
+    if (match && match.state === "device") return { serial: match.serial };
+    if (match) {
+      return {
+        error: `ANDROID_SERIAL=${requested} is attached but ${match.state}${match.state === "unauthorized" ? " (accept the USB debugging prompt on the device)" : ""}.`,
+      };
+    }
+    return {
+      error: attached.length
+        ? `ANDROID_SERIAL=${requested} not found among attached devices: ${attached.map((d) => `${d.serial} (${d.state})`).join(", ")}`
+        : `ANDROID_SERIAL=${requested} requested but no devices are attached.`,
+    };
+  }
+  if (ready.length === 0) return {};
+  if (ready.length > 1) {
+    return {
+      serial: ready[0].serial,
+      note: `${ready.length} devices attached (${ready.map((d) => d.serial).join(", ")}); using ${ready[0].serial}. Set ANDROID_SERIAL to choose.`,
+    };
+  }
+  return { serial: ready[0].serial };
+}
+
+/** Every entry in `adb devices`, whatever its state (device, unauthorized, offline). */
+function listAllDevices() {
   let listing;
   try {
     listing = execSync("adb devices", { encoding: "utf-8", timeout: 10_000 });
   } catch (err) {
     throw new Error(`adb devices failed: ${err.message}`);
   }
+  return parseAdbDevices(listing);
+}
+
+function parseAdbDevices(listing) {
   return listing
     .split("\n")
     .slice(1) // skip header line
@@ -499,13 +518,31 @@ function listAttachedDevices() {
       const [serial, state] = l.split(/\s+/);
       return { serial, state };
     })
-    .filter((d) => d.state === "device");
+    .filter((d) => d.serial && d.state);
+}
+
+/**
+ * A free emulator console port. An emulator on port N shows in adb as
+ * emulator-N, so starting one on a chosen port gives us its serial up front.
+ */
+function pickEmulatorPort(attached) {
+  const used = new Set(
+    attached
+      .map((d) => /^emulator-(\d+)$/.exec(d.serial))
+      .filter(Boolean)
+      .map((m) => Number(m[1])),
+  );
+  for (let port = 5554; port <= 5682; port += 2) {
+    if (!used.has(port)) return port;
+  }
+  return null;
 }
 
 function findEmulatorBinary() {
   const sdk = resolveAndroidSdk();
   if (!sdk) return null;
-  const bin = path.join(sdk, "emulator", "emulator");
+  const name = process.platform === "win32" ? "emulator.exe" : "emulator";
+  const bin = path.join(sdk, "emulator", name);
   return fs.existsSync(bin) ? bin : null;
 }
 
@@ -519,51 +556,63 @@ function pickAvd(emulatorBin) {
   return avds[0];
 }
 
-function bootEmulator() {
+/** Boot an emulator and wait for it. Returns its serial, or null. */
+function bootEmulator(attached) {
   const emulatorBin = findEmulatorBinary();
   if (!emulatorBin) {
     console.log("   ⚠️  Android SDK emulator binary not found (checked ANDROID_HOME, ANDROID_SDK_ROOT, ~/Library/Android/sdk).");
-    return false;
+    return null;
   }
   const avd = pickAvd(emulatorBin);
   if (!avd) {
     console.log("   ⚠️  No AVDs configured. Create one in Android Studio first.");
-    return false;
+    return null;
   }
-  console.log(`   No device attached — booting AVD: ${avd}`);
+  const port = pickEmulatorPort(attached);
+  if (!port) {
+    console.log("   ⚠️  No free emulator port (5554–5682).");
+    return null;
+  }
+  const serial = `emulator-${port}`;
+  console.log(`   No device ready — booting AVD ${avd} as ${serial}`);
   const { spawn } = require("child_process");
-  const proc = spawn(emulatorBin, ["-avd", avd, "-no-snapshot-save"], {
+  const proc = spawn(emulatorBin, ["-avd", avd, "-port", String(port), "-no-snapshot-save"], {
     detached: true,
     stdio: "ignore",
   });
   proc.unref();
 
-  // Wait for the device to register with adb.
-  try {
-    execSync("adb wait-for-device", { timeout: 180_000, stdio: "ignore" });
-  } catch (err) {
-    console.log(`   ⚠️  adb wait-for-device timed out: ${err.message}`);
-    return false;
+  // Wait for this emulator to register with adb. With -s, another device
+  // being attached (or plugged in meanwhile) doesn't confuse the wait.
+  const registered = spawnSync("adb", ["-s", serial, "wait-for-device"], {
+    timeout: 180_000,
+    stdio: "ignore",
+  });
+  if (registered.status !== 0) {
+    console.log(`   ⚠️  ${serial} didn't appear in adb within 3 minutes.`);
+    return null;
   }
 
   // Wait for boot completion (sys.boot_completed=1). Polls up to ~3 minutes.
   const deadline = Date.now() + 180_000;
   while (Date.now() < deadline) {
-    try {
-      const res = execSync("adb shell getprop sys.boot_completed", {
-        encoding: "utf-8", timeout: 5_000,
-      }).trim();
-      if (res === "1") {
-        console.log(`   Emulator ${avd} ready.`);
-        return true;
-      }
-    } catch {
-      // device not ready yet
+    const res = spawnSync("adb", ["-s", serial, "shell", "getprop", "sys.boot_completed"], {
+      encoding: "utf-8",
+      timeout: 5_000,
+    });
+    if (res.status === 0 && (res.stdout || "").trim() === "1") {
+      console.log(`   Emulator ${avd} ready.`);
+      return serial;
     }
-    execSync("sleep 2");
+    sleepSync(2_000);
   }
-  console.log("   ⚠️  Emulator booted but sys.boot_completed never became 1.");
-  return false;
+  console.log(`   ⚠️  ${serial} started but sys.boot_completed never became 1.`);
+  return null;
+}
+
+/** Block for ms without a shell (`sleep` doesn't exist on Windows). */
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function adb(device, ...args) {
@@ -911,6 +960,9 @@ module.exports = {
   findAppModule,
   extractProjectMetadata,
   findDevice,
+  chooseDevice,
+  parseAdbDevices,
+  pickEmulatorPort,
   getGradlewName,
   findApk,
   adb,
