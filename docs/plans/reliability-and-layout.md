@@ -804,7 +804,7 @@ Two things this showed:
   - **Every web run lasted at least 15 s from server start.** The "give up waiting for the server" timer was never cleared once the server was up. It now is.
 
   Test: `test/stop-server.test.js` starts `test/fixtures/stubborn-server`, a server that ignores SIGTERM and starts a helper sharing its output, then checks that `stopServer` stops both and that the process exits. A final re-run on the real prototype exited as soon as the map was built, leaving nothing running.
-- **Redirect probing is slow:** one page load per unresolved link, in sequence. Probing with a request (no rendering), in parallel, or only links that look like they could redirect would cut it down.
+- ~~**Redirect probing is slow:**~~ Done 2026-12-10, see 6.10 below.
 
 **6.6 Android with several devices (2026-12-10).** Choosing a device already honoured `ANDROID_SERIAL`; the gaps were in booting an emulator when none was ready, in `src/kotlin-crawler.js`:
 - `adb wait-for-device` and `adb shell getprop sys.boot_completed` ran without `-s`. Any other device attached, or plugged in during the boot, made them wait on the wrong device or fail with "more than one device", and Quiver then used whichever device was listed first. The emulator now starts on a free console port (`-port`, from 5554, skipping ports attached emulators use, even offline ones), so its serial `emulator-<port>` is known up front. Every wait targets it with `-s`, and it's the device Quiver uses.
@@ -837,6 +837,15 @@ Tests: `test/server-writes.test.js` (4 tests): the decision function, plus a rea
 - Playwright 1.65 takes a screenshot of a page whose server never finishes sending it, where 1.58 timed out (6.5's stuck page). So the screenshot-failure test now forces the failure itself. Not re-run against a real prototype on 1.65.
 
 308 tests: 301 pass, 7 known gaps, 0 fail. Both smoke scripts pass.
+
+**6.10 Faster redirect probing (2026-12-10).** After a scenario's visits, links that don't match a visited page are probed to see whether they redirect to one. That was one full page load per link (`page.goto`, up to 8 s each), one after another. Now `probeRedirects` in `src/scenario-runner.js`:
+- sends plain GET requests through the browser context's request API (`page.context().request`), so they carry the session cookie as before, follow HTTP redirects (up to 10), and render nothing;
+- runs 6 at a time;
+- records where each 2xx answer landed. Failures and timeouts (still 8 s) are skipped, as before.
+
+What counts as a redirect is unchanged: the old probe read the URL at `domcontentloaded`, so it already only caught HTTP redirects, not script or meta-refresh ones. The page is no longer left on the last probed URL; nothing used it afterwards. `normalizePath` moved from inside `visitDrivenMap` to module level so the new function can use it.
+
+Tests: `test/redirect-probe.test.js` runs against a real server: a redirect that depends on the session cookie, a chain of two, a 404, a query string, and six pages that each take 0.4 s, probed in well under the 2.4 s one at a time would take. 309 tests: 302 pass, 7 known gaps, 0 fail. Both smoke scripts pass. Not yet run against a real prototype.
 
 ## Decisions to confirm with the maintainer
 

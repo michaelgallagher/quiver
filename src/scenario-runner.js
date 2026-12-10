@@ -212,12 +212,7 @@ async function visitDrivenMap(options) {
   // /events/czom9wzg/opinion should be separate nodes with separate screenshots.
   // We normalize the path (trim, ensure leading slash, strip trailing slash)
   // but do NOT collapse entity IDs to :id.
-  function normalizePath(url) {
-    let p = String(url).trim();
-    if (!p.startsWith("/")) p = "/" + p;
-    if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "");
-    return p;
-  }
+  // (normalizePath, defined at module level below.)
 
   // Collect all visit URLs (the full set of pages to include in the map)
   const visitUrls = mapSteps
@@ -377,22 +372,14 @@ async function visitDrivenMap(options) {
     }
   }
 
-  for (const target of unknownTargets) {
-    try {
-      const response = await page.goto(`${baseUrl}${target}`, {
-        waitUntil: "domcontentloaded",
-        timeout: 8000,
-      });
-      if (response && response.ok()) {
-        const landedRaw = normalizePath(new URL(page.url()).pathname);
-        const landedResolved = resolveTarget(landedRaw);
-        if (landedResolved && landedResolved !== normalizePath(target)) {
-          redirectMap.set(normalizePath(target), landedResolved);
-          // Also map the canonical form of the target
-          redirectMap.set(canonicalizePath(target), landedResolved);
-        }
-      }
-    } catch { /* ignore — just means we can't resolve this target */ }
+  const landings = await probeRedirects(page.context().request, baseUrl, [...unknownTargets]);
+  for (const [target, landedRaw] of landings) {
+    const landedResolved = resolveTarget(landedRaw);
+    if (landedResolved && landedResolved !== normalizePath(target)) {
+      redirectMap.set(normalizePath(target), landedResolved);
+      // Also map the canonical form of the target
+      redirectMap.set(canonicalizePath(target), landedResolved);
+    }
   }
 
   // Build edges: for each visited page, check which of its DOM links
@@ -1047,6 +1034,40 @@ async function visitPage(page, urlPath, options) {
 /**
  * Check if a URL path is within the scenario's scope.
  */
+function normalizePath(url) {
+  let p = String(url).trim();
+  if (!p.startsWith("/")) p = "/" + p;
+  if (p.length > 1 && p.endsWith("/")) p = p.replace(/\/+$/, "");
+  return p;
+}
+
+/**
+ * Find where each link target lands, for links that didn't match a visited
+ * page. Sends plain GET requests through the browser context's request API,
+ * so they carry the session cookie (prototype redirects often depend on what
+ * the user entered) and follow HTTP redirects, without rendering anything.
+ * Runs `concurrency` at a time.
+ *
+ * Returns a Map of target → normalised path it landed on, for targets that
+ * answered with a 2xx. Targets that fail or time out are left out.
+ */
+async function probeRedirects(request, baseUrl, targets, { concurrency = 6, timeout = 8000 } = {}) {
+  const landings = new Map();
+  let next = 0;
+  async function worker() {
+    while (next < targets.length) {
+      const target = targets[next++];
+      try {
+        const response = await request.get(`${baseUrl}${target}`, { timeout, maxRedirects: 10 });
+        if (response.ok()) landings.set(target, normalizePath(new URL(response.url()).pathname));
+        await response.dispose();
+      } catch { /* can't resolve this target */ }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+  return landings;
+}
+
 function isInScope(urlPath, scenario) {
   if (!urlPath || urlPath === "#") return false;
 
@@ -1103,4 +1124,4 @@ function addEdge(edges, edgeKeys, fromPath, link) {
   });
 }
 
-module.exports = { runScenarios, visitPage };
+module.exports = { runScenarios, visitPage, probeRedirects };
