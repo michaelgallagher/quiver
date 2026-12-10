@@ -7,7 +7,7 @@
 npx quiver /path/to/prototype [options]
 
 # Serve a previously-generated output directory
-npx quiver serve [output-dir] [--port 3000]
+npx quiver serve [output-dir] [--port 3000] [--host 127.0.0.1]
 ```
 
 ## Common commands
@@ -112,23 +112,32 @@ Before capturing a page, Quiver sends the values for the longest matching path p
 Run a local web server over an output directory. Adds REST endpoints for collaborative features. Equivalent to `--serve` on the main generate command but works against an already-generated output dir without regenerating.
 
 ```bash
-npx quiver serve [output-dir] [--port <number>]
+npx quiver serve [output-dir] [--port <number>] [--host <address>]
 ```
 
 | Argument / Option | Default | Description |
 |---|---|---|
 | `output-dir` | `./quiver-output` | The output directory to serve |
 | `--port` | `3000` (or `$PORT`) | Port to listen on |
+| `--host` | `127.0.0.1` (or `$QUIVER_HOST`) | Address to listen on. The default lets only this computer connect. Use `0.0.0.0` when deploying, or to let others on your network see the maps |
+
+Who can save layouts and hidden pages:
+
+- **On this computer (the default):** saving works with no setup. Saves are accepted only for requests addressed to `localhost`, `127.0.0.1` or `[::1]`, so a web page using another name for this machine can't change your maps.
+- **With `QUIVER_TOKEN` set:** saving needs the token, wherever the server runs. Give people who should save a link with it once, as `…/maps/<name>/?token=<token>`. The viewer keeps the token in that browser and removes it from the address bar. People without it can view the maps but not save; their changes stay in their own browser.
+- **Reachable from other machines with no token** (`--host 0.0.0.0`, no `QUIVER_TOKEN`): the server is read-only, and says so when it starts.
+
+The included `Procfile` runs `serve --host 0.0.0.0`; set `QUIVER_TOKEN` on the host to allow saving.
 
 Endpoints:
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/health` | Health check; viewer uses this to detect serve mode |
+| `GET` | `/api/health` | Health check; viewer uses this to detect serve mode. `writes` says whether saving is `local`, needs a `token`, or is `off` |
 | `GET` | `/api/maps/:name/positions` | Read saved positions for a map |
-| `PUT` | `/api/maps/:name/positions` | Write positions for a map |
+| `PUT` | `/api/maps/:name/positions` | Write positions for a map (see who can save, above) |
 | `GET` | `/api/maps/:name/hidden` | Read saved hidden-node set for a map |
-| `PUT` | `/api/maps/:name/hidden` | Write hidden-node set for a map |
+| `PUT` | `/api/maps/:name/hidden` | Write hidden-node set for a map (see who can save, above) |
 | Static | `/maps/:name/` | Static file serving for the map's viewer assets |
 
 Persisted to disk per map as `<output>/maps/<name>/positions.json` and `<output>/maps/<name>/hidden.json`. On regeneration the tool reads these files and carries forward entries whose node IDs still exist in the new graph (stale entries are silently dropped).

@@ -761,7 +761,7 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 - ~~**Replace fixed waits in the web scenario runner.**~~ Done 2026-12-10, see 6.5 below.
 - ~~**Android multi-device handling.**~~ Done 2026-12-10, see 6.6 below.
 - ~~**Windows browser opening.**~~ Done 2026-12-10, see 6.7 below.
-- **Server writes.** Bind to localhost by default, or require a token for `PUT` requests when deployed.
+- ~~**Server writes.**~~ Done 2026-12-10, see 6.8 below.
 - **Housekeeping:**
   - delete `tmp-check.js`;
   - delete `docs/plans/layout-subgraph-ownership.md`, which is a stale duplicate of the archived version;
@@ -822,6 +822,14 @@ Tests: `test/android-devices.test.js` (3 tests) covers reading `adb devices` out
 - It doesn't wait for the browser, and ignores failures, as before (the path is printed anyway).
 
 Tests: `test/open-in-browser.test.js` (2 tests) checks the command for each platform, including spaces, quotes, `$` and a URL with `&`. On macOS, a page in a folder whose name has spaces, quotes and `$` opened from the real function. Not run on Windows.
+
+**6.8 Who can save to the map server (2026-12-10).** `src/server.js` listened on every network interface and accepted any `PUT`, so anyone who could reach it, on the same network or on a deployment, could overwrite layouts and hidden pages. Now:
+- `serve` listens on `127.0.0.1` by default. `--host` (or `QUIVER_HOST`; not `HOST`, which zsh sets to the machine name) changes it. The `Procfile` passes `--host 0.0.0.0`.
+- Every non-GET API request goes through `checkWrite`. With `QUIVER_TOKEN` set, it needs `Authorization: Bearer <token>` (compared in constant time). With no token, saving is allowed only on a localhost server and only when the `Host` header is a localhost name, which stops DNS rebinding. A server reachable from other machines with no token is read-only. The start-up message says which of the three applies.
+- `/api/health` reports `writes: local | token | off`. The viewer shows Save layout and auto-saves hidden pages only when it can save. It takes `?token=` from the URL once, keeps it in `localStorage`, removes it from the address bar, and sends it with saves. A refused save shows "Not allowed to save".
+- `--serve` on the generate command goes through the same default (localhost, no token), so nothing changes for local use.
+
+Tests: `test/server-writes.test.js` (4 tests): the decision function, plus a real server for the default, a token, and `0.0.0.0` with no token. Checked in a browser against a server with a token: without `?token=` there was no Save button; with it, the token was stored and removed from the URL, the save wrote `positions.json`, and a wrong token gave "Not allowed to save".
 
 ## Decisions to confirm with the maintainer
 

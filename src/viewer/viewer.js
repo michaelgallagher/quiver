@@ -169,7 +169,32 @@
 
   // Serve-mode state
   let isServeMode = false;
+  // Whether this browser may save to the server (see /api/health "writes").
+  let canSaveToServer = false;
   let hasUnsavedChanges = false;
+
+  // A server with QUIVER_TOKEN set needs it for saving. It arrives once as
+  // ?token= in the map's URL, is kept for this site, and is taken out of the
+  // address bar so it isn't copied on by accident.
+  const TOKEN_KEY = 'quiver-token';
+  (function takeTokenFromUrl() {
+    try {
+      const url = new URL(window.location.href);
+      const t = url.searchParams.get('token');
+      if (!t) return;
+      localStorage.setItem(TOKEN_KEY, t);
+      url.searchParams.delete('token');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch (e) {}
+  })();
+  function saveHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    try {
+      const t = localStorage.getItem(TOKEN_KEY);
+      if (t) headers.Authorization = 'Bearer ' + t;
+    } catch (e) {}
+    return headers;
+  }
   const mapName = window.__MAP_NAME__ || '';
 
   // Fire-and-forget save of hidden state to the server (when in serve mode).
@@ -177,13 +202,13 @@
   // Failures log to console but don't disturb the UI — localStorage is the
   // source of truth on next load until the next successful API write.
   async function saveHiddenToServer() {
-    if (!isServeMode || !mapName) return;
+    if (!isServeMode || !canSaveToServer || !mapName) return;
     try {
       const payload = {};
       hiddenNodes.forEach(id => { payload[id] = true; });
       const resp = await fetch('/api/maps/' + encodeURIComponent(mapName) + '/hidden', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: saveHeaders(),
         body: JSON.stringify(payload),
       });
       if (!resp.ok) console.warn('[flow-map] Failed to save hidden state to server:', resp.status);
@@ -1976,7 +2001,7 @@
 
   // Save layout to server (serve mode only)
   window.saveLayout = async function() {
-    if (!isServeMode || !mapName) return;
+    if (!isServeMode || !canSaveToServer || !mapName) return;
     const saveBtn = document.getElementById('save-layout-btn');
     if (!saveBtn) return;
     try {
@@ -1984,7 +2009,7 @@
       saveBtn.disabled = true;
       const resp = await fetch('/api/maps/' + encodeURIComponent(mapName) + '/positions', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: saveHeaders(),
         body: JSON.stringify(manualPositions),
       });
       if (resp.ok) {
@@ -1998,6 +2023,12 @@
           saveBtn.classList.remove('save-btn--saved');
           saveBtn.disabled = false;
         }, 2000);
+      } else if (resp.status === 401 || resp.status === 403) {
+        // The token is missing or wrong, or the server doesn't allow saving.
+        saveBtn.textContent = 'Not allowed to save';
+        saveBtn.disabled = false;
+        announceStatus('Not allowed to save. Ask whoever runs this server for the link with the token.');
+        setTimeout(() => { saveBtn.textContent = 'Save layout'; }, 3000);
       } else {
         throw new Error('Server returned ' + resp.status);
       }
@@ -2199,10 +2230,16 @@
       }
       if (!resp.ok) return;
       isServeMode = true;
+      let writes = 'local';
+      try { writes = (await resp.json()).writes || 'local'; } catch (e) {}
+      let hasToken = false;
+      try { hasToken = !!localStorage.getItem(TOKEN_KEY); } catch (e) {}
+      canSaveToServer = writes === 'local' || (writes === 'token' && hasToken);
 
-      // Show the save button (positions only — hidden auto-saves)
+      // Show the save button (positions only — hidden auto-saves) when this
+      // browser can save. Otherwise changes stay in this browser only.
       const saveBtn = document.getElementById('save-layout-btn');
-      if (saveBtn) saveBtn.style.display = '';
+      if (saveBtn && canSaveToServer) saveBtn.style.display = '';
 
       if (!mapName) return;
 

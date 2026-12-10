@@ -44,12 +44,18 @@ program
     "Port to serve on",
     String(process.env.PORT || 3000),
   )
+  .option(
+    "--host <address>",
+    "Address to listen on. The default is this computer only; use 0.0.0.0 to let other machines connect (set QUIVER_TOKEN to allow them to save)",
+    process.env.QUIVER_HOST || "127.0.0.1",
+  )
   .action(async (outputDir, options) => {
     const { startServer } = require("../src/server");
     try {
       await startServer({
         outputDir: path.resolve(outputDir),
         port: parseInt(options.port, 10),
+        host: options.host,
       });
     } catch (err) {
       console.error(`\n❌ Error: ${err.message}\n`);

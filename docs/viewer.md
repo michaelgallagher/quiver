@@ -56,7 +56,7 @@ The reasons are defined in [`src/capture-status.js`](../src/capture-status.js). 
 
 - **Drag nodes**: click and drag any node to reposition it.
 - **Reset positions**: clear all manual positions and return to the computed layout.
-- **Save layout** (serve mode only): persist current positions to the server so anyone else viewing the same deployment sees the same layout. The button shows a dirty marker (`Save layout *`) when there are unsaved changes; turns to `Layout saved ✓` after a successful PUT.
+- **Save layout** (serve mode only): persist current positions to the server so anyone else viewing the same deployment sees the same layout. The button shows a dirty marker (`Save layout *`) when there are unsaved changes; turns to `Layout saved ✓` after a successful PUT. The button only shows when this browser can save: on a server running on your own computer, or with the token on a server that has `QUIVER_TOKEN` set (see `quiver serve` in the CLI reference). Otherwise layout changes stay in this browser.
 
 Position persistence priority (highest wins):
 1. Server API (when the viewer detects it's being served via `quiver serve` or `--serve`)

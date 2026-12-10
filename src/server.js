@@ -1,13 +1,24 @@
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 
 /**
  * Start a web server that serves the flow map output directory
  * and provides a REST API for collaborative features (positions, etc.).
+ *
+ * Listens on localhost unless `host` says otherwise. Saving (PUT) is guarded:
+ * - with a token (option or QUIVER_TOKEN), a save must send it as
+ *   `Authorization: Bearer <token>`;
+ * - without one, saves are allowed only on a localhost server, and only for
+ *   requests addressed to localhost (so a page using DNS rebinding can't);
+ *   a server other machines can reach is read-only.
  */
-async function startServer({ outputDir, port = 3000 }) {
+async function startServer({ outputDir, port = 3000, host = "127.0.0.1", token = process.env.QUIVER_TOKEN || "" }) {
   const resolvedDir = path.resolve(outputDir);
+  const loopback = LOOPBACK_HOSTS.has(host);
 
   if (!fs.existsSync(resolvedDir)) {
     throw new Error(`Output directory not found: ${resolvedDir}`);
@@ -16,11 +27,13 @@ async function startServer({ outputDir, port = 3000 }) {
   const app = express();
 
   app.use(express.json({ limit: "1mb" }));
+  app.use("/api", guardWrites({ token, loopback }));
 
   // ── API routes ────────────────────────────────────────────────
 
   app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok" });
+    // Tells the viewer whether saving needs a token.
+    res.json({ status: "ok", writes: token ? "token" : loopback ? "local" : "off" });
   });
 
   // GET /api/maps/:name/positions — read saved positions
@@ -120,12 +133,20 @@ async function startServer({ outputDir, port = 3000 }) {
   // ── Start server ──────────────────────────────────────────────
 
   return new Promise((resolve, reject) => {
-    const server = app.listen(port, () => {
+    const server = app.listen(port, host, () => {
+      const shown = loopback ? "localhost" : host;
       console.log(`\n📐 Quiver — Server\n`);
       console.log(`   Serving:  ${resolvedDir}`);
-      console.log(`   URL:      http://localhost:${port}`);
-      console.log(`   API:      http://localhost:${port}/api/health\n`);
-      console.log(`   Press Ctrl+C to stop.\n`);
+      console.log(`   URL:      http://${shown}:${port}`);
+      console.log(`   API:      http://${shown}:${port}/api/health`);
+      if (token) {
+        console.log(`   Saving:   needs the token. Share maps as …/maps/<name>/?token=<token> with people who should save.`);
+      } else if (loopback) {
+        console.log(`   Saving:   on, for this computer only`);
+      } else {
+        console.log(`   Saving:   off. Other machines can reach this server, so set QUIVER_TOKEN to allow saving.`);
+      }
+      console.log(`\n   Press Ctrl+C to stop.\n`);
       resolve(server);
     });
 
@@ -137,6 +158,46 @@ async function startServer({ outputDir, port = 3000 }) {
       }
     });
   });
+}
+
+// ── Write guard ───────────────────────────────────────────────────
+
+/** Express middleware: let reads through, and check every other request. */
+function guardWrites({ token, loopback }) {
+  return (req, res, next) => {
+    if (req.method === "GET" || req.method === "HEAD") return next();
+    const verdict = checkWrite({
+      token,
+      loopback,
+      authorization: req.get("authorization"),
+      hostHeader: req.get("host"),
+    });
+    if (verdict.ok) return next();
+    res.status(verdict.status).json({ error: verdict.error });
+  };
+}
+
+/** Decide whether a save is allowed. Pure, for testing. */
+function checkWrite({ token, loopback, authorization, hostHeader }) {
+  if (token) {
+    const sent = /^Bearer\s+(.+)$/i.exec(authorization || "");
+    if (sent && safeEqual(sent[1].trim(), token)) return { ok: true };
+    return { ok: false, status: 401, error: "Saving needs the map's token." };
+  }
+  if (!loopback) {
+    return { ok: false, status: 403, error: "Saving is off on this server. Set QUIVER_TOKEN to turn it on." };
+  }
+  const hostname = String(hostHeader || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  if (!LOOPBACK_HOSTS.has(hostname)) {
+    return { ok: false, status: 403, error: "Saving is only allowed from this computer." };
+  }
+  return { ok: true };
+}
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
 // ── Validation helpers ────────────────────────────────────────────
@@ -165,4 +226,4 @@ function isValidHidden(data) {
   return true;
 }
 
-module.exports = { startServer };
+module.exports = { startServer, checkWrite };
