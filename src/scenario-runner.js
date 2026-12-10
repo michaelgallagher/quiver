@@ -1005,7 +1005,17 @@ async function visitPage(page, urlPath, options) {
   // Screenshot
   const filename = urlToFilename(urlPath);
   const screenshotPath = path.join(screenshotsDir, filename);
-  await page.screenshot({ path: screenshotPath, fullPage: true });
+  // A page that never finishes loading can't be screenshotted (Playwright
+  // waits for it, then times out). Keep the page on the map as failed and
+  // carry on, rather than ending the whole run.
+  let screenshotError = null;
+  try {
+    await page.screenshot({ path: screenshotPath, fullPage: true });
+  } catch (err) {
+    screenshotError = err.message.split("\n")[0];
+    fs.rmSync(screenshotPath, { force: true });
+    console.warn(`   ⚠️  Screenshot failed for ${urlPath}: ${screenshotError}`);
+  }
 
   const title = await page.title();
 
@@ -1025,6 +1035,11 @@ async function visitPage(page, urlPath, options) {
     scenario: scenario.name,
     screenshotAspectRatio: pageDims.height / pageDims.width,
   };
+  if (screenshotError) {
+    delete node.screenshot;
+    delete node.screenshotAspectRatio;
+    markFailed(node, "screenshot-failed", screenshotError);
+  }
 
   return { node, links: extraction.links };
 }
@@ -1088,4 +1103,4 @@ function addEdge(edges, edgeKeys, fromPath, link) {
   });
 }
 
-module.exports = { runScenarios };
+module.exports = { runScenarios, visitPage };

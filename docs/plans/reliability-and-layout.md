@@ -798,8 +798,8 @@ New `src/page-settle.js`:
 
 Cost: a click that doesn't navigate now waits about 0.8 s instead of 0.5 s; a page that never goes network-idle still costs about 3 s. Tests: `test/page-settle.test.js`, against a local server with a slow submit, a page that draws itself late, a page that polls and a click that stays put; the old wait fails the first. Checked on a real web prototype the same day with a temporary scenario (deleted afterwards): sign in through a form that submits and redirects, then `Snapshot`. The old waits captured the sign-in form instead of the page it led to; the new ones captured the right page. The settle calls added about 2 s in all. Most of the run's time goes on redirect probing (`page.goto` for every unresolved link on the captured pages), which is unchanged.
 
-Two things this showed, not fixed here:
-- **A screenshot that fails aborts the whole run.** Another submit led to a page the prototype's server never finishes sending (`readyState` stays "loading"), and Playwright's screenshot timed out after 30 s waiting for fonts. The old waits never reached that page, so they didn't hit it. `visitPage` should mark the node failed and carry on, the way failed visits are handled.
+Two things this showed:
+- ~~**A screenshot that fails aborts the whole run.**~~ Fixed 2026-12-10. Another submit led to a page the prototype's server never finishes sending (`readyState` stays "loading"), and Playwright's screenshot timed out after 30 s waiting for fonts. The old waits never reached that page, so they didn't hit it. `visitPage` now catches the failure: the page stays on the map with no screenshot, marked failed with reason `screenshot-failed` and Playwright's message as the detail, and the run carries on. Test: `test/page-settle.test.js` serves a page that never finishes.
 - **Redirect probing is slow:** one page load per unresolved link, in sequence. Probing with a request (no rendering), in parallel, or only links that look like they could redirect would cut it down.
 
 ## Decisions to confirm with the maintainer

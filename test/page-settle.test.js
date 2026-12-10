@@ -83,3 +83,45 @@ test("page settling: slow submits, late drawing, polling pages and clicks that s
     assert.equal(await page.getAttribute("body", "data-on"), "1");
   });
 });
+
+test("a page whose screenshot fails stays on the map as failed, and the run carries on", async (t) => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { visitPage } = require("../src/scenario-runner");
+  // The server sends the start of the page and never finishes it, so the
+  // document stays "loading" and Playwright can't take a screenshot.
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.write("<!doctype html><html><head><title>Stuck</title></head><body><h1>Half a page</h1><a href=\"/next\">Next</a>");
+  });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const base = `http://localhost:${server.address().port}`;
+  const browser = await chromium.launch();
+  const screenshotsDir = fs.mkdtempSync(path.join(os.tmpdir(), "quiver-stuck-"));
+  t.after(async () => {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(screenshotsDir, { recursive: true, force: true });
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(2000);
+  await page.goto(`${base}/stuck`, { waitUntil: "commit" });
+  await page.waitForSelector("h1");
+
+  const crawlStats = { pagesVisited: 0, runtimeLinksExtracted: 0 };
+  const result = await visitPage(page, "/stuck", {
+    baseUrl: base,
+    scenario: { name: "test", scope: { includePrefixes: [], excludePrefixes: [] } },
+    screenshotsDir,
+    crawlStats,
+  });
+
+  assert.ok(result, "visitPage returned the page");
+  assert.equal(result.node.screenshot, undefined);
+  assert.equal(result.node.captureStatus, "failed");
+  assert.equal(result.node.captureReason, "screenshot-failed");
+  assert.match(result.node.captureDetail || "", /Timeout/);
+  assert.equal(fs.readdirSync(screenshotsDir).length, 0);
+});
