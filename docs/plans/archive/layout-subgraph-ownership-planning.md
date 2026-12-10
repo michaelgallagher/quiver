@@ -1,8 +1,8 @@
 # Layout — subgraph ownership for iOS + virtual inference fallback
 
-> **Status: planning.** Promotes two items out of [`future-ideas.md`](future-ideas.md) ("Layout polish" → "Virtual subgraph-owner inference") plus a new sibling change for iOS tab detection.
+> **Status: delivered 2026-04-29** (this is the original planning doc; what shipped is in [`layout-subgraph-ownership.md`](layout-subgraph-ownership.md)). Written as: Promotes two items out of [`future-ideas.md`](../future-ideas.md) ("Layout polish" → "Virtual subgraph-owner inference") plus a new sibling change for iOS tab detection.
 >
-> Reference docs: [`../viewer.md#layout`](../viewer.md#layout), [`archive/tree-layout.md`](archive/tree-layout.md) (Part A — what shipped before).
+> Reference docs: [`../../viewer.md#layout`](../../viewer.md#layout), [`tree-layout.md`](tree-layout.md) (Part A — what shipped before).
 
 ## Problem
 
@@ -12,7 +12,7 @@ The viewer has three layout branches in `layoutGraph()` (`src/build-viewer.js`):
 2. `hasRanks=true, hasOwners=false` — uses dagre's tree X projected onto our rank rows. Used by iOS today. "Looks better than a blob" but ranks across the whole graph fight each other: a screen 3 levels under `HomeView` ends up visually closer to a screen under `MessagesView` than to its own parent, because dagre globally minimises crossings instead of respecting logical groupings.
 3. `hasRanks=false` — pure dagre TB. Rare; very small prototypes only.
 
-Why iOS is in branch 2: `src/swift-graph-builder.js` parses `TabView` tab edges (and forces tab siblings to share a rank) but never assigns `subgraphOwner` / `isStartNode` / `startOrder`. So the viewer can't promote each tab to its own column. The `nhsapp-ios-demo-v2` demo has `MainTabView → HomeView / MessagesView / ProfileView` — three obvious columns sitting in the data, never used.
+Why iOS is in branch 2: `src/swift-graph-builder.js` parses `TabView` tab edges (and forces tab siblings to share a rank) but never assigns `subgraphOwner` / `isStartNode` / `startOrder`. So the viewer can't promote each tab to its own column. The iOS test prototype has `MainTabView → HomeView / MessagesView / ProfileView` — three obvious columns sitting in the data, never used.
 
 Beyond iOS-with-tabs, there's the broader case: any prototype rooted at a hub with several mostly-independent branches (web "static" maps, iOS apps without `TabView`, Android apps without bottom nav) currently has no way to express logical grouping. The future-ideas doc has had the heuristic for this parked for months ("virtual subgraph-owner inference").
 
@@ -97,17 +97,17 @@ Exact ordering of children: by edge order in `graph.edges` (matches source-file 
 
 Smoke targets — must pass before merging:
 
-1. **iOS, has tabs (`~/Repos/nhsapp-ios-demo-v2`).** Expect: `MainTabView` not in rendered graph; `HomeView`/`MessagesView`/`ProfileView` are start nodes with `startOrder` 0/1/2; descendants visibly stack under their respective tab columns. Compare against current screenshot of the map.
+1. **iOS, has tabs (the iOS test prototype).** Expect: `MainTabView` not in rendered graph; `HomeView`/`MessagesView`/`ProfileView` are start nodes with `startOrder` 0/1/2; descendants visibly stack under their respective tab columns. Compare against current screenshot of the map.
 2. **iOS, no tabs.** Construct a tiny synthetic project (or find an existing test fixture) where no `TabView` is parsed. Expect: 1a sets nothing; 1b fires; root's qualifying children become virtual owners.
-3. **Android (`~/Repos/native-nhsapp-android-prototype/DemoNHSApp2`).** Expect: byte-identical `subgraphOwner` / `startOrder` / `layoutRank` values vs current main. Compare via `git diff` of the generated `graph.json`.
-4. **Web scenario (`~/Repos/manage-breast-screening-prototype`, `clinic-workflow`).** Expect: scenario already sets `layoutRank` and (where applicable) `subgraphOwner`; 1b's "skip if owner exists" guard fires; no behaviour change.
+3. **Android (the Android test prototype).** Expect: byte-identical `subgraphOwner` / `startOrder` / `layoutRank` values vs current main. Compare via `git diff` of the generated `graph.json`.
+4. **Web scenario (a web test prototype with a clinic scenario).** Expect: scenario already sets `layoutRank` and (where applicable) `subgraphOwner`; 1b's "skip if owner exists" guard fires; no behaviour change.
 5. **Web static map.** Pick a small static-mode prototype (one without scenarios). Currently lands in branch 2; should now flow into branch 1 if hub-shaped. Verify the map is readable and grouping makes sense; if not, the heuristic guards in 1b need tuning.
 
 For each smoke target, save a before/after screenshot of the viewer for the PR description.
 
 ## Risks and open questions
 
-- **Filtering `MainTabView` changes node count.** `nhsapp-ios-demo-v2` drops from 63 → 62 nodes. Cosmetic but worth flagging in the run summary so users aren't surprised.
+- **Filtering `MainTabView` changes node count.** The iOS test prototype drops from 63 → 62 nodes. Cosmetic but worth flagging in the run summary so users aren't surprised.
 - **Multiple `TabView` hosts.** The demo has one. Some apps may have nested or multiple tab containers. Plan: handle the first one, warn on additional ones, defer the multi-host case until we hit it.
 - **Orphan explosion on iOS.** Android's helper makes every zero-in-degree non-tab node its own column. iOS may have many such orphans (sheet-rooted helpers, dead-code views). Mitigation: in the shared helper, optionally require orphans to have ≥2 descendants before granting them a column; lone orphans go to a single overflow column. Worth a flag (`requireDescendantsForOrphan: true`) so Android's existing behaviour stays the default.
 - **Virtual inference mis-classifies wide hubs.** A settings hub with 10 leaf children (each a single screen) currently meets the "≥2 outbound edges" gate but each child fails the "≥2 descendants" gate, so the pass aborts cleanly. Good — no regression for those graphs.

@@ -762,14 +762,11 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 - ~~**Android multi-device handling.**~~ Done 2026-12-10, see 6.6 below.
 - ~~**Windows browser opening.**~~ Done 2026-12-10, see 6.7 below.
 - ~~**Server writes.**~~ Done 2026-12-10, see 6.8 below.
-- **Housekeeping:**
-  - delete `tmp-check.js`;
-  - delete `docs/plans/layout-subgraph-ownership.md`, which is a stale duplicate of the archived version;
-  - remove the leftover `flow-map-output/` folder name from `.gitignore` and docs once nothing uses it;
-  - update stale paths in `.claude/settings.local.json`;
-  - prune merged branches;
-  - add a minimal CI workflow that runs `npm test`;
-  - update the dependencies that are behind (Playwright 1.58 → 1.65 first).
+- **Housekeeping:** partly done 2026-12-10, see 6.9 below. Left for the maintainer:
+  - delete the old `flow-map-output/` folder in the checkout (189 MB, last written May 2026), then drop it from `.gitignore`. Keep it in `src/screen-cache.js`'s exclusions, which skip old output folders inside prototypes;
+  - update stale paths in `.claude/settings.local.json` (personal and untracked);
+  - prune merged branches (13 are merged into `main`);
+  - major dependency upgrades: commander 12 → 15, glob 11 → 15, minimatch 10 → 11, ora 5 → 10. The `glob` and `minimatch` ones also clear moderate `npm audit` warnings.
 
 **6.1 Viewer CSS and JS in their own files (2026-12-10).** The viewer's stylesheet, script and theme bootstrap are now plain files: `src/viewer/viewer.css` (1,243 lines), `src/viewer/viewer.js` (2,249 lines) and `src/viewer/theme-bootstrap.js`. `build-viewer.js` reads them and writes them into each output folder as before (`styles.css`, `viewer.js`, `theme-bootstrap.js`), so nothing changes for users or for `build-index.js`, which also writes the bootstrap. `build-viewer.js` went from 3,876 lines to 383.
 
@@ -830,6 +827,16 @@ Tests: `test/open-in-browser.test.js` (2 tests) checks the command for each plat
 - `--serve` on the generate command goes through the same default (localhost, no token), so nothing changes for local use.
 
 Tests: `test/server-writes.test.js` (4 tests): the decision function, plus a real server for the default, a token, and `0.0.0.0` with no token. Checked in a browser against a server with a token: without `?token=` there was no Save button; with it, the token was stored and removed from the URL, the save wrote `positions.json`, and a wrong token gave "Not allowed to save".
+
+**6.9 Housekeeping (2026-12-10).**
+- Deleted `tmp-check.js`, a one-off script that read a file in `/tmp`.
+- `docs/plans/layout-subgraph-ownership.md` wasn't a duplicate. It was the original planning doc, and the archived file is a short summary of what shipped that links to it. It's now `archive/layout-subgraph-ownership-planning.md`, marked delivered. Links from the summary and from `layout-overlap-fixes.md` are fixed, and local prototype paths in it are replaced with generic descriptions.
+- Added `.github/workflows/test.yml`: on every push and pull request, Node 22 and 24 on Ubuntu run `npm ci`, install Chromium (two test files drive it), then `npm test` and both smoke scripts. Not yet run on GitHub, so tests that assume macOS may show up there.
+- `engines.node` is now `>=22`. `npm test` passes a glob pattern to `node --test`, which needs Node 21 or later, and Node 20 went out of support in April 2026.
+- Updated the packages whose ranges already allowed it: Playwright 1.58.2 → 1.65.2 (with its Chromium), Express 5.2.1 → 5.3.0, minimatch 10.2.4 → 10.2.6, yaml 2.8.2 → 2.9.1. `npm audit fix` (without `--force`) updated cross-spawn, path-to-regexp and undici, which cleared a critical warning. The remaining moderate warnings need major upgrades (glob, minimatch), or for `css-what`, an old cheerio that `--force` would install, so they're left.
+- Playwright 1.65 takes a screenshot of a page whose server never finishes sending it, where 1.58 timed out (6.5's stuck page). So the screenshot-failure test now forces the failure itself. Not re-run against a real prototype on 1.65.
+
+308 tests: 301 pass, 7 known gaps, 0 fail. Both smoke scripts pass.
 
 ## Decisions to confirm with the maintainer
 

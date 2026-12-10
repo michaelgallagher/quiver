@@ -90,7 +90,8 @@ test("a page whose screenshot fails stays on the map as failed, and the run carr
   const path = require("path");
   const { visitPage } = require("../src/scenario-runner");
   // The server sends the start of the page and never finishes it, so the
-  // document stays "loading" and Playwright can't take a screenshot.
+  // document stays "loading". Playwright up to 1.58 timed out taking a
+  // screenshot of such a page; 1.65 takes it, so the failure is forced below.
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html" });
     res.write("<!doctype html><html><head><title>Stuck</title></head><body><h1>Half a page</h1><a href=\"/next\">Next</a>");
@@ -109,6 +110,9 @@ test("a page whose screenshot fails stays on the map as failed, and the run carr
   page.setDefaultTimeout(2000);
   await page.goto(`${base}/stuck`, { waitUntil: "commit" });
   await page.waitForSelector("h1");
+  page.screenshot = async () => {
+    throw new Error("page.screenshot: Timeout 2000ms exceeded.");
+  };
 
   const crawlStats = { pagesVisited: 0, runtimeLinksExtracted: 0 };
   const result = await visitPage(page, "/stuck", {

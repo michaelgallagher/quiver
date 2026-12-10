@@ -1,6 +1,6 @@
 # Layout — subgraph ownership for iOS + virtual inference fallback
 
-> **Status: delivered 2026-04-29.** Planning doc: [`../layout-subgraph-ownership.md`](../layout-subgraph-ownership.md) (kept for reference; the follow-up overlap-fix plan is at [`../layout-overlap-fixes.md`](../layout-overlap-fixes.md)).
+> **Status: delivered 2026-04-29.** Planning doc: [`layout-subgraph-ownership-planning.md`](layout-subgraph-ownership-planning.md) (kept for reference; the follow-up overlap-fix plan is at [`../layout-overlap-fixes.md`](../layout-overlap-fixes.md)).
 
 ## What shipped
 
