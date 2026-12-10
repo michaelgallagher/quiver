@@ -3,6 +3,7 @@ const path = require("path");
 const { rowsFollowForwardLinks } = require("./layout-ranks");
 const { markFailed, reasonForError, isSignInPath } = require("./capture-status");
 const fs = require("fs");
+const { settlePage, watchNavigation } = require("./page-settle");
 const {
   startServer,
   stopServer,
@@ -144,10 +145,7 @@ async function runSingleScenario(scenario, options) {
           waitUntil: "domcontentloaded",
           timeout: 15000,
         });
-        await Promise.race([
-          page.waitForLoadState("networkidle"),
-          page.waitForTimeout(3000),
-        ]);
+        await settlePage(page);
       }
 
       // Execute any post-beginMap non-visit steps before crawling
@@ -265,10 +263,7 @@ async function visitDrivenMap(options) {
           waitUntil: "domcontentloaded",
           timeout: 15000,
         });
-        await Promise.race([
-          page.waitForLoadState("networkidle"),
-          page.waitForTimeout(3000),
-        ]);
+        await settlePage(page);
       } catch (err) {
         console.warn(`   Could not visit ${urlPath}: ${err.message}`);
         if (!nodes.has(urlPath)) failedVisits.set(urlPath, { reason: reasonForError(err), detail: err.message });
@@ -305,12 +300,9 @@ async function visitDrivenMap(options) {
     } else if (step.type === "snapshot") {
       // Capture whatever page the browser is currently on.
       // Useful after goto/click steps that navigate to dynamic URLs.
-      // Wait for the page to be fully loaded — click handlers use noWaitAfter
-      // so the page might still be navigating (e.g. through server-side redirects).
-      await Promise.race([
-        page.waitForLoadState("networkidle").catch(() => {}),
-        page.waitForTimeout(3000),
-      ]);
+      // The goto/click steps before this already waited for any navigation
+      // they started; settle again for script redirects or late rendering.
+      await settlePage(page);
       const currentUrl = new URL(page.url());
       const urlPath = normalizePath(currentUrl.pathname);
 
@@ -560,10 +552,7 @@ async function executeStep(page, step, baseUrl) {
           waitUntil: "domcontentloaded",
           timeout: 15000,
         });
-        await Promise.race([
-          page.waitForLoadState("networkidle"),
-          page.waitForTimeout(3000),
-        ]);
+        await settlePage(page);
         break;
 
       case "click": {
@@ -586,11 +575,9 @@ async function executeStep(page, step, baseUrl) {
         } catch {
           // If evaluate fails, proceed with click anyway
         }
+        const settleAfterClick = watchNavigation(page);
         await clickLocator.click({ timeout: 10000, noWaitAfter: true });
-        await Promise.race([
-          page.waitForLoadState("networkidle").catch(() => {}),
-          page.waitForTimeout(3000),
-        ]);
+        await settleAfterClick();
         break;
       }
 
@@ -607,11 +594,9 @@ async function executeStep(page, step, baseUrl) {
           throw new Error(`No link found with text: "${step.text}"`);
         }
         await linkLocator.waitFor({ state: "visible", timeout: 10000 });
+        const settleAfterLink = watchNavigation(page);
         await linkLocator.click({ timeout: 10000, noWaitAfter: true });
-        await Promise.race([
-          page.waitForLoadState("networkidle").catch(() => {}),
-          page.waitForTimeout(3000),
-        ]);
+        await settleAfterLink();
         break;
       }
 
@@ -625,11 +610,9 @@ async function executeStep(page, step, baseUrl) {
           throw new Error(`No button found with text: "${step.text}"`);
         }
         await buttonLocator.waitFor({ state: "visible", timeout: 10000 });
+        const settleAfterButton = watchNavigation(page);
         await buttonLocator.click({ timeout: 10000, noWaitAfter: true });
-        await Promise.race([
-          page.waitForLoadState("networkidle").catch(() => {}),
-          page.waitForTimeout(3000),
-        ]);
+        await settleAfterButton();
         break;
       }
 
@@ -665,11 +648,9 @@ async function executeStep(page, step, baseUrl) {
         const form = await page.waitForSelector(step.selector, {
           timeout: 5000,
         });
+        const settleAfterSubmit = watchNavigation(page);
         await form.evaluate((el) => el.submit());
-        await Promise.race([
-          page.waitForLoadState("networkidle"),
-          page.waitForTimeout(3000),
-        ]);
+        await settleAfterSubmit();
         break;
       }
 
@@ -866,11 +847,7 @@ async function bfsCrawl(options) {
         continue;
       }
 
-      // Wait briefly for JS rendering without requiring full network idle
-      await Promise.race([
-        page.waitForLoadState("networkidle"),
-        page.waitForTimeout(3000),
-      ]);
+      await settlePage(page);
 
       // Check for redirects
       const landedPath = canonicalizePath(new URL(page.url()).pathname);

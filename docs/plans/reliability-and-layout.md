@@ -758,7 +758,7 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 - ~~**Merge the duplicated helpers.**~~ Done 2026-12-10, see 6.2 below.
 - ~~**Decide the future of the XCUITest path.**~~ Done 2026-12-10: removed, see 6.3 below.
 - ~~**Verify the iOS recorder on the Simulator.**~~ Done 2026-12-10, see 6.4 below.
-- **Replace fixed waits in the web scenario runner.** About 10 `waitForTimeout(3000)` calls in `src/scenario-runner.js` should wait for page load, network idle, or the DOM to settle.
+- ~~**Replace fixed waits in the web scenario runner.**~~ Done 2026-12-10, see 6.5 below.
 - **Android multi-device handling.** `kotlin-crawler.js` runs `adb wait-for-device` and `getprop` without `-s`, and `execSync("sleep 2")` blocks.
 - **Windows browser opening.** `openInBrowser` needs `start "" "<path>"` on Windows.
 - **Server writes.** Bind to localhost by default, or require a token for `PUT` requests when deployed.
@@ -789,6 +789,14 @@ A prototype without `NavigationStack(path:)` now gets its map without screenshot
 `swift-spike-runner.js` is renamed `src/ios-capture.js`, since it's now the only iOS capture path. The screenshot cache's harness hash covers `swift-injector.js` and `ios-capture.js`. The README, `docs/ios-support.md` and `docs/how-it-works.md` no longer describe XCUITest, and the iOS requirements no longer ask for a UI test target.
 
 **6.4 iOS recorder verified on the Simulator (2026-12-10).** Title-first screen naming works: a 7-screen recording on the local iOS prototype named every screen correctly, and the map branches instead of drawing one vertical line. Three bugs found and fixed in `src/ios-recorder.js` and `src/recorder-common.js`: web pages captured before they loaded (now retaken once the page settles), returns from a sheet not recorded (the hook now reports the visible screen when a sheet is dismissed), and the recorder not exiting when its input is piped (stdin is released when recording finishes). A second, shorter recording confirmed all three. A `WKWebView` placed directly in a SwiftUI view still needs SPACE. Details are in `native-recorder.md`.
+
+**6.5 Web scenario waits (2026-12-10).** The scenario runner had nine waits of "network idle or 3 seconds, whichever first" (not ten plain sleeps; the explicit `Wait` step stays). The real problem was after clicks and submits, which use `noWaitAfter`: the old page was usually already network-idle, so the wait could end before the click's navigation reached the server. A test with a form whose server takes 1.5 s showed the old wait reading the form page instead of the page it led to.
+
+New `src/page-settle.js`:
+- `watchNavigation(page)` is started before a click, link, button or submit. It notices whether the action started a main-frame navigation (within 0.5 s), waits up to 15 s for it to arrive, then settles the new page. If nothing navigated, it only waits for the DOM to stop changing.
+- `settlePage(page)`, used after `goto` and before snapshots: the load event (up to 10 s), network idle (still capped at 3 s, for pages that poll), then no DOM changes for 300 ms and web fonts loaded (up to 3 s). It never throws, and it waits again if a script navigation replaces the document mid-wait.
+
+Cost: a click that doesn't navigate now waits about 0.8 s instead of 0.5 s; a page that never goes network-idle still costs about 3 s. Tests: `test/page-settle.test.js`, against a local server with a slow submit, a page that draws itself late, a page that polls and a click that stays put; the old wait fails the first. Not run against a real prototype scenario: the repo has no scenario fixture.
 
 ## Decisions to confirm with the maintainer
 

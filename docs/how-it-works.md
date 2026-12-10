@@ -20,7 +20,7 @@
    - Executes setup steps (login, navigate, fill forms)
    - Maps pages via visit-driven steps or BFS crawl within scope
    - Handles interactive steps (`click`, `check`, `select`) and `snapshot` for session-dependent pages
-   - Waits for network idle and dismisses modals/overlays/BrowserSync UI before capturing screenshots
+   - Waits for each page to settle before reading or capturing it: after a click or form submit, for the page it leads to; then for the load event, network idle (up to 3 seconds, for pages that poll) and the page to stop changing. Dismisses modals/overlays/BrowserSync UI before capturing screenshots
    - Captures dynamically-sized screenshots (height based on actual page content)
    - Resolves redirects (e.g. `/clinics` → `/clinics/today`) to preserve edge connections
    - Computes layout ranks for grid arrangement

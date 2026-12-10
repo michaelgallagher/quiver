@@ -119,7 +119,7 @@ For more detailed examples, you can check out the examples in `docs/example-scen
 | `Snapshot` | `Snapshot` | Capture the current page as a map node |
 | `WaitForUrl` | `WaitForUrl /dashboard` | Wait for navigation to a URL |
 | `WaitForSelector` | `WaitForSelector "text=Done"` | Wait until a selector appears |
-| `Wait` | `Wait 1000` | Wait a number of milliseconds |
+| `Wait` | `Wait 1000` | Wait a number of milliseconds. Rarely needed: every step already waits for the page it leads to, and for the page to stop changing |
 | `Use` | `Use setup.clinician` | Include a reusable fragment |
 
 Values containing spaces or special characters should be quoted: `Click "a:has-text('View')"`. Simple values don't need quotes: `Visit /dashboard`.
