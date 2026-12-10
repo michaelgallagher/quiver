@@ -11,17 +11,17 @@ const {
   normalizeUrlPath,
 } = require("./graph-builder");
 const { buildViewer, VIEWER_SCHEMA_VERSION } = require("./build-viewer");
+const { markUnreachable } = require("./capture-status");
 const { buildMermaid } = require("./build-mermaid");
 const { exportPdf } = require("./export-pdf");
 const { buildIndex } = require("./build-index");
 const { scanSwiftFiles } = require("./swift-scanner");
 const { parseSwiftFile, parseSwiftProject } = require("./swift-parser");
 const { buildSwiftGraph } = require("./swift-graph-builder");
-const { crawlAndScreenshotIos } = require("./swift-crawler");
 const {
   crawlAndScreenshotIosFast,
   detectNavigationStackPattern,
-} = require("./swift-spike-runner");
+} = require("./ios-capture");
 const { scanKotlinFiles } = require("./kotlin-scanner");
 const { parseKotlinProject } = require("./kotlin-parser");
 const { buildKotlinGraph } = require("./kotlin-graph-builder");
@@ -419,11 +419,11 @@ async function generateNative(options) {
   // Step 4: Capture screenshots (if enabled)
   if (screenshots && platform === "ios") {
     timer.start("Screenshots");
-    const useFastRunner = detectNavigationStackPattern(prototypePath);
-    if (useFastRunner) {
-      console.log(
-        "4. Capturing screenshots via simctl launch-args (fast path)...",
-      );
+    // Quiver drives iOS navigation by setting a NavigationStack(path:), so
+    // without one it can't open screens. The map is still built, with each
+    // screen marked as needing that (or a recording).
+    if (detectNavigationStackPattern(prototypePath)) {
+      console.log("4. Capturing screenshots in the iOS Simulator...");
       graph = await crawlAndScreenshotIosFast(graph, parsedViews, {
         prototypePath,
         outputDir: mapOutputDir,
@@ -432,13 +432,12 @@ async function generateNative(options) {
       });
     } else {
       console.log(
-        "4. Capturing screenshots via XCUITest (NavigationStack(path:) not detected)...",
+        "4. Skipping screenshots: no NavigationStack(path:) found, which Quiver needs to open iOS screens.\n" +
+          "   Use --record to capture screens by using the app instead.",
       );
-      graph = await crawlAndScreenshotIos(graph, {
-        prototypePath,
-        outputDir: mapOutputDir,
-        overrides: config.overrides,
-      });
+      for (const node of graph.nodes) {
+        if (node.type === "screen" && !node.screenshot) markUnreachable(node, "needs-navigation-path");
+      }
     }
     console.log(
       `   Captured ${graph.nodes.filter((n) => n.screenshot).length} screenshots`,

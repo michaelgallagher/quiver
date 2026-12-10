@@ -756,7 +756,7 @@ These were found in the 2026-12-02 review. Do them when they're nearby, or at th
 
 - ~~**Move the viewer's CSS and JS out of template strings.**~~ Done 2026-12-10, see 6.1 below.
 - ~~**Merge the duplicated helpers.**~~ Done 2026-12-10, see 6.2 below.
-- **Decide the future of the XCUITest path.** `swift-crawler.js` and `xctest-generator.js` are the fallback when `NavigationStack(path:)` isn't detected. Either cover that case in the fast path and delete them, or add a fixture test that keeps them working. Rename `swift-spike-runner.js` to reflect that it's the main iOS capture path.
+- ~~**Decide the future of the XCUITest path.**~~ Done 2026-12-10: removed, see 6.3 below.
 - **Verify the iOS recorder on the Simulator.** Follow the "Resume here" step in [`native-recorder.md`](native-recorder.md).
 - **Replace fixed waits in the web scenario runner.** About 10 `waitForTimeout(3000)` calls in `src/scenario-runner.js` should wait for page load, network idle, or the DOM to settle.
 - **Android multi-device handling.** `kotlin-crawler.js` runs `adb wait-for-device` and `getprop` without `-s`, and `execSync("sleep 2")` blocks.
@@ -781,6 +781,12 @@ Each file was written from the old function's own output, so escapes in the temp
 - `src/ios-host.js`, for building and running on the Simulator: `findDeveloperDir` and `findXcodeProject` (the copies differed only in comments and error wording; the clearer messages from `swift-crawler.js` were kept), plus `getScheme`, `findOrBootSimulator`, `findBuiltApp`, `extractBundleId`, `formatBuildError` and `run`. The iOS recorder used to import those from `swift-spike-runner.js`, so it now depends on `ios-host.js` instead of on the capture runner.
 
 Unused imports left behind were removed. One more test in `test/recorders.test.js` covers the shared parser, both recorders' `parseNavLine` and `formatBuildError`. 290 tests: 283 pass, 7 known gaps, 0 fail. Both smoke scripts pass. The recorders weren't run on a device: they only moved code.
+
+**6.3 XCUITest path removed (2026-12-10).** `src/swift-crawler.js` and `src/xctest-generator.js` (about 960 lines) are gone. They ran only for prototypes with no `NavigationStack(path:)`. They needed a UI test target, launched the app fresh for every screen and tapped through by matching labels. None of Phase 4 or 5 had reached them: no capture status or reasons, no readiness signal, no cache, no timings. They had no tests and hadn't run in this workstream, because the local iOS prototype uses `NavigationStack(path:)`.
+
+A prototype without `NavigationStack(path:)` now gets its map without screenshots. Quiver says why when it skips the step and points to `--record`, and every screen is marked unreachable with a new reason, `needs-navigation-path` ("NOT CAPTURED"), which explains the same on the map. Rendering each screen directly, whatever the navigation style, is in `future-ideas.md`.
+
+`swift-spike-runner.js` is renamed `src/ios-capture.js`, since it's now the only iOS capture path. The screenshot cache's harness hash covers `swift-injector.js` and `ios-capture.js`. The README, `docs/ios-support.md` and `docs/how-it-works.md` no longer describe XCUITest, and the iOS requirements no longer ask for a UI test target.
 
 ## Decisions to confirm with the maintainer
 

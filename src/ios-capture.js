@@ -1,17 +1,18 @@
 /**
- * iOS screenshot pipeline using simctl launch-args navigation.
- *
- * Replaces the XCUITest-based crawlAndScreenshotIos() for prototypes that use
- * iOS 16+ NavigationStack(path:). ~18× faster: ~2s per route vs ~36s with XCUITest.
+ * iOS screenshot capture, for prototypes that use NavigationStack(path:).
+ * (Before Phase 6 this was swift-spike-runner.js, next to an XCUITest path
+ * for other prototypes, which was removed.)
  *
  * Flow:
- *  1. Inject route-handler code into the prototype (idempotent, restored in finally)
- *  2. Build the app (app target only — no test target)
- *  3. Boot or verify a simulator
- *  4. Install the built app
- *  5. For each route: terminate → launch with -quiverRoute <route> → settle → screenshot
- *  6. Attach captured PNGs to graph nodes
- *  7. Cleanup (restore prototype files, uninstall app)
+ *  1. Sync the prototype into its build copy (src/build-copy.js) and inject
+ *     the route-handler code there (src/swift-injector.js)
+ *  2. Boot or find a simulator, and take screens that haven't changed from
+ *     the screenshot cache (src/screen-cache.js)
+ *  3. If any are left: build the app (app target only), install it, and
+ *     capture them in one launch (QuiverRoute.runBatch in the injected code),
+ *     with a launch of its own for the home route
+ *  4. Attach the PNGs to graph nodes and mark what wasn't captured
+ *  5. Uninstall, and restore the injected files in the copy
  */
 
 const { spawnSync, spawn } = require("child_process");

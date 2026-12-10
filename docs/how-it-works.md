@@ -51,8 +51,8 @@ Key files: `src/recorder.js`, `src/recorder-inject.js`, `src/flow-serializer.js`
 1. **Scans** for all `.swift` files in the project
 2. **Parses each file twice.** Pass 1 walks every file harvesting a project-wide `urlBindings` map from `enum X: ..., WebFlowConfig { var url: URL { switch self { case .name: URL(...)! } } }` declarations (cross-file resolution for native→web handoffs). Pass 2 parses each file's SwiftUI navigation patterns (`NavigationLink`, `.sheet`, `.fullScreenCover`, `.navigationDestination`, web-view covers, `WebView`, `WebLink`, `UIApplication.shared.open`), threading `urlBindings` through to resolve `activeCover = .caseName` assignments via `@State var foo: SomeEnum?` type qualification.
 3. **Builds a directed graph** of screens and navigation edges
-4. **Generates a temporary XCUITest** that navigates to each screen and takes a screenshot
-5. **Runs `xcodebuild test`** in the iOS Simulator, collects the PNG files
+4. **Injects route-handling code** into a copy of the prototype, which opens any screen by setting the path of the app's `NavigationStack(path:)` (prototypes without one get a map with no screenshots)
+5. **Builds and launches the app once** in the iOS Simulator. The app works through every route, and Quiver screenshots each when the app signals it's ready
 6. **Generates a static HTML viewer** with the graph and screenshots embedded
 
 ## Android prototypes

@@ -57,7 +57,7 @@ const IGNORE = [
 
 // Quiver's code that decides what a native screenshot shows.
 const HARNESS_FILES = {
-  ios: ["swift-injector.js", "swift-spike-runner.js", "swift-crawler.js", "xctest-generator.js"],
+  ios: ["swift-injector.js", "ios-capture.js"],
   android: ["android-test-generator.js", "kotlin-crawler.js"],
 };
 

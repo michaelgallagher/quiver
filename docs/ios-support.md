@@ -11,9 +11,11 @@ npx quiver /path/to/ios-prototype --platform ios
 1. Scans for all `.swift` files in the project
 2. Parses each file for SwiftUI navigation patterns
 3. Builds a directed graph of screens and navigation edges
-4. Generates a temporary XCUITest that navigates to each screen and takes a screenshot
-5. Runs `xcodebuild test` in the iOS Simulator and collects the PNG files
+4. Injects a little code into a copy of the prototype (see below) that opens any screen by setting the path of the app's `NavigationStack(path:)`, and opens sheets and covers on the way
+5. Builds the app, installs it in the iOS Simulator, and launches it once. The app works through every route, and Quiver takes a screenshot of each when the app says it's ready
 6. Generates a static HTML viewer with the graph and screenshots embedded
+
+Screenshots need a `NavigationStack(path:)` somewhere in the app, because that's how Quiver opens screens. Without one, Quiver still builds the map, and marks each screen "not captured" with that reason. To capture screens in an app that navigates another way, record them by using the app: see `--record` below.
 
 ## Your prototype isn't changed
 
@@ -93,8 +95,7 @@ How it works:
 ## Requirements
 
 - Xcode installed (with iOS Simulator)
-- The project must have a UI Testing Bundle target (e.g. `MyAppUITests`)
-- At least one `.swift` file in the UITest target (the tool temporarily replaces it)
+- For screenshots: a `NavigationStack(path:)` in the app (see "How it works")
 
 ## Config file (`.quiver.json`)
 

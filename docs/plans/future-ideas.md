@@ -118,6 +118,12 @@ For graphs over ~200 nodes (rare today), the current layout becomes unwieldy. A 
 
 ## iOS screenshot coverage
 
+### Screenshots for apps without NavigationStack(path:)
+
+iOS capture opens screens by setting a `NavigationStack(path:)`, so apps that navigate with `NavigationLink(destination:)` or `NavigationView` get a map without screenshots. (The old XCUITest path, which tapped through the UI by label, was removed in reliability-and-layout Phase 6.3.) The injector already builds screens by name for deep flows (`quiverDeepFlowDestination`), so it could render each screen directly inside a `NavigationStack` of its own, whatever navigation style the app uses.
+
+**Why deferred:** the screens would lose their real back button, title context and tab bar, and screens that need values passed in still need synthesised arguments. No local prototype needs it yet; `--record` covers these apps for now.
+
 ### Parallel Simulator instances
 
 Run two Simulators in parallel, each capturing half the screens.

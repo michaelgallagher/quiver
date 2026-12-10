@@ -5,7 +5,7 @@ const os = require("os");
 const path = require("path");
 
 const { openScreenCache, hashProject, screenKey, lookup, store } = require("../src/screen-cache");
-const { routeFilesFor } = require("../src/swift-spike-runner");
+const { routeFilesFor } = require("../src/ios-capture");
 const { generateAndroidTest } = require("../src/android-test-generator");
 
 function tmp() {

@@ -12,7 +12,7 @@ Code orientation:
 - `src/build-viewer.js` — both the build-time HTML/CSS/JS generator and the viewer's runtime JS (embedded as a string template)
 - `src/server.js` — Express server (`serve` subcommand and `--serve` flag), `/api/maps/:name/{positions,hidden}` REST endpoints
 - `src/swift-parser.js` / `src/kotlin-parser.js` — native parsers
-- `src/swift-injector.js` / `src/swift-spike-runner.js` — iOS fast screenshot pipeline
+- `src/swift-injector.js` / `src/ios-capture.js` / `src/ios-host.js` — iOS screenshot capture
 - `src/web-jumpoff-crawler.js` / `src/web-jumpoff-cache.js` / `src/splice-web-subgraphs.js` — the web jump-off pipeline
 - `src/scenario-runner.js`, `src/recorder.js`, `src/crawler.js` — web pipeline
 

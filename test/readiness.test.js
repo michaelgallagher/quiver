@@ -48,7 +48,7 @@ fi
   return Promise.resolve().then(() => fn(dir)).finally(done);
 }
 
-const { launchWithConsole, screenshotWhenStill, captureBatch } = require("../src/swift-spike-runner");
+const { launchWithConsole, screenshotWhenStill, captureBatch } = require("../src/ios-capture");
 
 // Jobs as the runner makes them, and a record/shoot pair that notes what
 // happened instead of touching the simulator.

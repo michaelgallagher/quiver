@@ -30,6 +30,7 @@ const REASONS = {
   "not-captured-on-device": { status: "failed", short: "NOT CAPTURED", text: "A capture was run for this screen, but no screenshot came back from the device." },
   // unreachable
   "no-route": { status: "unreachable", short: "NO ROUTE", text: "Quiver found no way to open this screen directly, so it wasn't captured. On iOS this is often a screen deep inside a NavigationLink chain, or inside a sheet." },
+  "needs-navigation-path": { status: "unreachable", short: "NOT CAPTURED", text: "Quiver opens iOS screens by setting the path of a NavigationStack(path:), and this prototype doesn't use one, so no screens were captured. Use --record to capture screens by using the app." },
   "unresolved-params": { status: "unreachable", short: "NEEDS AN ID", text: "The route needs a value (such as an ID) that Quiver couldn't work out. Add one in the config's overrides to capture it." },
   "not-visited": { status: "unreachable", short: "NOT VISITED", text: "Linked from a page on the map, but the scenario or recording didn't visit it." },
   "beyond-crawl-limit": { status: "unreachable", short: "NOT VISITED", text: "Beyond the crawl's depth or page limit." },

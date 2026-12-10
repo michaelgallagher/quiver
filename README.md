@@ -15,7 +15,7 @@ The tool analyses your prototype's templates, routes, and runtime behaviour to p
 - **Screenshots** — captured with Playwright, dynamically sized to fit page content
 - **Interactive viewer** — pan, zoom, search, drag nodes, filter by provenance
 - **Static analysis** — auto-discovers pages from Nunjucks templates and Express route handlers
-- **iOS/SwiftUI support** — parses SwiftUI navigation patterns and captures screenshots via XCUITest
+- **iOS/SwiftUI support** — parses SwiftUI navigation patterns and captures screenshots in the iOS Simulator, for prototypes that use `NavigationStack(path:)`
 - **Android/Jetpack Compose support** — parses Compose navigation + NavHost registrations and captures screenshots via Compose instrumented tests, with automatic seed-ID resolution for parameterized routes
 - **Native + web journey joining** — when a native (iOS or Android) prototype hands off to a hosted web prototype, the tool crawls the linked web journey and splices it into the same map, with screenshots that match what the user sees inside the production in-app web view. Per-page disk cache means a second platform run reuses anything the first already captured
 - **PDF export** — optional full-canvas or fit-to-screen PDF output

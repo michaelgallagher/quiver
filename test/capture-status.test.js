@@ -174,3 +174,14 @@ test("coverage: captured with a guessed ID counts as captured, with its reason l
   assert.deepEqual(c.byReason.find((r) => r.reason === "guessed-params"), { reason: "guessed-params", status: "captured", count: 1 });
   assert.match(formatCoverage(c)[0], /2 of 3 screens captured \(1 with a problem\), 1 not/);
 });
+
+test("iOS prototypes without NavigationStack(path:) say why their screens weren't captured", () => {
+  const { reasonInfo, markUnreachable } = require("../src/capture-status");
+  const info = reasonInfo("needs-navigation-path");
+  assert.equal(info.status, "unreachable");
+  assert.match(info.text, /NavigationStack\(path:\)/);
+  assert.match(info.text, /--record/);
+  const node = { id: "HomeView", type: "screen" };
+  markUnreachable(node, "needs-navigation-path");
+  assert.deepEqual([node.captureStatus, node.captureReason], ["unreachable", "needs-navigation-path"]);
+});

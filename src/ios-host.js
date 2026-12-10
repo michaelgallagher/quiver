@@ -1,8 +1,7 @@
 /**
  * Host-side helpers for building and running an iOS prototype: Xcode,
- * xcodebuild and the Simulator. Shared by the iOS capture paths
- * (src/swift-spike-runner.js, src/swift-crawler.js) and the iOS recorder
- * (src/ios-recorder.js).
+ * xcodebuild and the Simulator. Shared by iOS capture (src/ios-capture.js)
+ * and the iOS recorder (src/ios-recorder.js).
  */
 
 const { execSync, spawnSync } = require("child_process");
